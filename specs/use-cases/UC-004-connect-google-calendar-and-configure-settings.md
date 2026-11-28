@@ -29,7 +29,7 @@ The owner has an account for the settings page and access to his Google account.
 5. The owner sets the business phone number and address shown in emails, and the notification address for the daily update and alerts.
 6. The portal saves the settings and uses them for all new bookings.
 
-Note: working hours and blocked dates are not part of these settings — they come from Google Calendar (see UC-005 and the requirements R-HEAD-8, R-SCOPE-7).
+Note: working hours, breaks and blocked dates are not set on this page — they come from Google Calendar (see UC-005 and R-HEAD-8, R-SCOPE-7). Clarified: C-2.
 
 ## Alternative and error flows
 
@@ -58,4 +58,4 @@ The owner settings page loads quickly and always reflects the current connection
 
 ## Assumptions
 
-- **Architect's assumption — what the settings page holds:** R-SCOPE-7 names the settings page only for "connecting the Google Calendar and setting the slot length", while R-DATA-2 and R-SRC-2 also list the time zone, business phone/address and notification email as settings. I have included these in the settings page because the reminders, confirmation and daily update (UC-001, UC-002, UC-003) need them; if the business intends them to be set elsewhere, those fields move to the design.
+- **Architect's assumption — what the settings page holds:** R-SCOPE-7 names the settings page only for connecting the Google Calendar and setting the slot length, and R-RULE-9 sets the time zone there once. The confirmation, reminder and daily update (UC-001, UC-002, UC-003) also need the business phone, business address and the owner's notification email, so I have put these on the settings page; if the business means them to live elsewhere, they move to the design. Clarified: C-2 — working hours, breaks and blocked dates are not on this page; they come from Google Calendar.

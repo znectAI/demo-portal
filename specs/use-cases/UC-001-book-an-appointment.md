@@ -2,7 +2,7 @@
 
 Status: Draft · Patterns: P1, P2, P3
 
-Requirements: R-USE-1, R-USE-2, R-USE-3, R-USE-4, R-USE-5, R-USE-6, R-USE-7, R-ROLE-1, R-RULE-1, R-RULE-2, R-RULE-3, R-RULE-4, R-RULE-5, R-RULE-6, R-RULE-7, R-RULE-8, R-RULE-9, R-AC-1, R-AC-2, R-AC-3, R-AC-4, R-AC-5, R-AC-6, R-AC-7, R-AC-8, R-AC-9, R-AC-10, R-AC-11, R-AC-13, R-AC-14
+Requirements: R-USE-1, R-USE-2, R-USE-3, R-USE-4, R-USE-5, R-USE-6, R-USE-7, R-ROLE-1, R-RULE-1, R-RULE-2, R-RULE-3, R-RULE-4, R-RULE-5, R-RULE-6, R-RULE-8, R-RULE-9, R-AC-1, R-AC-2, R-AC-3, R-AC-4, R-AC-5, R-AC-6, R-AC-7, R-AC-8, R-AC-9, R-AC-10, R-AC-11, R-AC-13, R-AC-14
 
 ## Goal
 
@@ -24,7 +24,7 @@ The owner has connected his Google Calendar and set the slot length and the busi
 
 1. The portal shows free slots for the next 30 days, grouped by day, in the business's local time.
 2. The customer picks a slot.
-3. The customer enters name and email (required), plus phone and a note of up to 500 characters (both optional per R-USE-4; see Assumptions), and a reminder time (default 15 minutes before).
+3. The customer enters name and email (required), phone (optional), a note of up to 500 characters (optional), and a reminder time (default 15 minutes before).
 4. The customer reviews the summary and presses Confirm.
 5. The system re-checks that the slot is still free, both in the portal and as busy time in Google Calendar, then saves the appointment as Booked.
 6. A confirmation screen shows date, time and a "to cancel or change, please call" note with the business phone number.
@@ -52,7 +52,7 @@ The appointment (reference number, start and end, status, customer name, email, 
 - **R-RULE-4** The earliest bookable slot starts at least 2 hours from now; the latest is 30 days ahead.
 - **R-RULE-5** Each slot holds exactly one appointment; of two customers confirming the same slot, the first saved wins and the second gets the "just booked" message.
 - **R-RULE-6** The customer may choose 15 minutes before (default), 1 hour before, 24 hours before, or no reminder; a reminder time already past at booking is not sent.
-- **R-RULE-7** Customer details per booking: name (2–100 characters), a valid email and a phone number are all required; a note (up to 500 characters) is optional; no account or password.
+- Customer details per booking (R-USE-4, step 3): name (2–100 characters) and a valid email are required; phone and a note (up to 500 characters) are optional; there is no account or password. Clarified: C-1 — the phone number is optional, not required.
 - **R-RULE-8** At most 2 upcoming appointments per email address at the same time.
 - **R-RULE-9** Times are shown to customers in the business's local time and stored in UTC.
 
@@ -79,4 +79,4 @@ The customer books in under 2 minutes without phoning, and the owner sees the ap
 
 ## Assumptions
 
-- **Architect's assumption — phone required or optional:** R-USE-4 (step 3) calls the phone number optional, while R-RULE-7 and R-DATA-1 (both "stated") call it required, and R-AC-2/R-AC-6 do not test the phone. I have recorded both as written and left them for the business to reconcile at gate 1: if phone is optional, R-RULE-7 and R-DATA-1 need amending; if required, R-USE-4 does.
+None.

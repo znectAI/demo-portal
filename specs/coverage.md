@@ -20,8 +20,8 @@
 | R-SCOPE-4 | out of scope | online payment is out of scope |
 | R-SCOPE-5 | out of scope | customer accounts are out of scope |
 | R-SCOPE-6 | out of scope | cancelling or rescheduling in the portal is out of scope |
-| R-SCOPE-7 | context | |
-| R-SCOPE-8 | context | |
+| R-SCOPE-7 | context | C-2 confirms: working hours and blocked dates come from Google Calendar, not the portal |
+| R-SCOPE-8 | context | C-2: the settings page is first priority, but it holds the slot length and calendar connection — working hours and blocked dates come from Google Calendar |
 | R-SCOPE-9 | out of scope | SMS/WhatsApp reminders are out of scope (email only) |
 | R-SCOPE-10 | out of scope | several staff, rooms or service types are out of scope |
 | R-SCOPE-11 | out of scope | two-way sync: calendar-created events are not imported as bookings |
@@ -52,7 +52,7 @@
 | R-USE-23 | UC-004, UC-005 | |
 | R-USE-24 | UC-004, UC-005 | |
 | R-USE-25 | UC-004, UC-005 | |
-| R-USE-26 | UC-005 | |
+| R-USE-26 | superseded | C-2 and C-3: hours are set in Google Calendar (no portal settings page or validation), and removing booked time auto-cancels the bookings instead of keeping them for the owner to phone |
 | R-USE-27 | UC-005 | |
 | R-USE-28 | UC-005 | |
 | R-RULE-1 | UC-001, UC-002 | |
@@ -61,13 +61,13 @@
 | R-RULE-4 | UC-001 | |
 | R-RULE-5 | UC-001 | |
 | R-RULE-6 | UC-001, UC-002 | |
-| R-RULE-7 | UC-001 | |
+| R-RULE-7 | superseded | C-1: the phone number is optional, not required |
 | R-RULE-8 | UC-001 | |
 | R-RULE-9 | UC-001, UC-004 | |
 | R-RULE-10 | UC-002, UC-006 | |
 | R-RULE-11 | UC-003 | |
-| R-DATA-1 | design | |
-| R-DATA-2 | design | |
+| R-DATA-1 | superseded | C-1: the phone number is optional, not required |
+| R-DATA-2 | superseded | C-2: working hours, breaks and blocked dates live in Google Calendar, not the portal; the settings page keeps only time zone, slot length and business contact details |
 | R-DATA-3 | design | |
 | R-DATA-4 | design | |
 | R-DATA-5 | design | |
@@ -86,7 +86,7 @@
 | R-INT-13 | design | |
 | R-INT-14 | design | |
 | R-SRC-1 | design | |
-| R-SRC-2 | design | |
+| R-SRC-2 | superseded | C-2: working hours, breaks and blocked dates are not entered on the settings page; it holds only time zone, slot length and business contact details |
 | R-SRC-3 | design | |
 | R-SRC-4 | design | |
 | R-SRC-5 | design | |
@@ -132,9 +132,9 @@
 | R-AC-21 | UC-003 | UC-003.AC2 |
 | R-AC-22 | UC-003 | UC-003.AC3 |
 | R-AC-23 | UC-004 | UC-004.AC1 |
-| R-AC-24 | UC-005 | UC-005.AC1 |
-| R-AC-25 | UC-005 | UC-005.AC2 |
-| R-AC-26 | UC-005 | UC-005.AC3 |
+| R-AC-24 | superseded | C-2: working hours are set in Google Calendar, not on a settings page |
+| R-AC-25 | superseded | C-2: breaks and blocked dates are set in Google Calendar, not on a settings page |
+| R-AC-26 | superseded | C-2: hour ranges are set in Google Calendar, so there is no settings page to validate them |
 | R-AC-27 | UC-005 | UC-005.AC4 |
 | R-AC-28 | UC-004 | UC-004.AC2 |
 | R-TEST-1 | design | |
