@@ -2,7 +2,7 @@
 
 Status: Draft · Patterns: P1, P4
 
-Requirements: R-USE-22, R-USE-23, R-USE-24, R-USE-25, R-USE-27, R-USE-28, R-ROLE-2, R-RULE-3, R-AC-27
+Requirements: R-USE-22, R-USE-23, R-USE-24, R-USE-25, R-USE-26, R-USE-27, R-USE-28, R-ROLE-2, R-RULE-3
 
 ## Goal
 
@@ -30,7 +30,7 @@ Clarified: C-2 — there is no portal settings page for working hours, breaks or
 
 ## Alternative and error flows
 
-- **A change removes booked time:** when a change to the calendar removes time that already has Booked appointments, the affected appointments are automatically Cancelled, their scheduled reminders are cancelled, and a cancellation email is sent to each customer; the owner sees a list of the affected appointments. Clarified: C-3.
+- **A change removes booked time:** when a change to the calendar removes time that already has Booked appointments, the affected appointments stay Booked — they are not auto-cancelled and no cancellation email is sent; they are flagged to the owner so he can phone the customers or cancel them himself. Clarified: C-4.
 
 ## Data
 
@@ -47,7 +47,7 @@ The owner's busy times in Google Calendar, the slot length, and the resulting fr
 - **UC-005.AC1** Removed — superseded by C-2 (was R-AC-24: changing working hours on a settings page).
 - **UC-005.AC2** Removed — superseded by C-2 (was R-AC-25: breaks and blocked dates on a settings page).
 - **UC-005.AC3** Removed — superseded by C-2 (was R-AC-26: validating hour ranges on a settings page).
-- **UC-005.AC4** Given 2 Booked appointments on Friday afternoon, when the owner blocks that Friday so the time is no longer available, both appointments are automatically set to Cancelled, their scheduled reminders are cancelled, a cancellation email is sent to each customer, and the owner sees a list of the 2 cancelled appointments with customer name, phone and email. ← R-AC-27
+- **UC-005.AC4** Given 2 Booked appointments on Friday afternoon, when the owner blocks that Friday so the time is no longer available, both appointments stay Booked and no cancellation email is sent; the owner is shown a list of the 2 affected appointments, each with the customer's name, phone, email and the appointment's date and time, so he knows which booking to phone about or cancel himself.
 
 ## Non-functional
 
