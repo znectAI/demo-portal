@@ -26,3 +26,10 @@ folds these answers in.
 - Clarifies: R-USE-26, R-AC-27
 - Asked on: #6 (question Q1.3)
 - Why it mattered: R-USE-26 says the existing bookings are kept and the owner sees a list of them so he can phone those customers. R-AC-27 says the affected appointments are automatically set to Cancelled, their reminders cancelled, and a cancellation email sent to each customer. They cannot both be true.
+
+## C-4 When a change to the Google Calendar removes time that already has Booked appointments, should the portal automatically cancel those appointments and email each customer (as C-3 says), or should it keep them booked and only flag them to you so you can phone the customers or cancel them yourself (as the new comment on #9 asks)?
+- Answer: Follow the comment: keep the affected appointments as Booked, do not auto-cancel them and do not send a cancellation email; flag them to the owner so he can phone the customers or cancel them himself.
+- Source: Ravi (business owner), 2026-11-28
+- Clarifies: C-3, R-USE-26, R-AC-27
+- Asked on: #9 (question Q3.1)
+- Why it mattered: C-3 recorded that affected appointments are automatically set to Cancelled, their reminders cancelled and a cancellation email sent to each customer; this overrode R-USE-26's 'bookings are kept, owner phones the customers' wording, and sided with R-AC-27. A comment from Ravi on #9 now asks to change UC-005 to the opposite: do not auto-cancel, flag the affected bookings so he can phone the customer or cancel them himself. Auto-cancelling and not auto-cancelling cannot both be true, so I need one decision.
