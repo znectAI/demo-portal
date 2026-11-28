@@ -52,7 +52,7 @@
 | R-USE-23 | UC-004, UC-005 | |
 | R-USE-24 | UC-004, UC-005 | |
 | R-USE-25 | UC-004, UC-005 | |
-| R-USE-26 | superseded | C-2 and C-3: hours are set in Google Calendar (no portal settings page or validation), and removing booked time auto-cancels the bookings instead of keeping them for the owner to phone |
+| R-USE-26 | UC-005 | C-4 keeps removed-time bookings Booked and flags them to the owner; C-2 moved hour-range validation to Google Calendar |
 | R-USE-27 | UC-005 | |
 | R-USE-28 | UC-005 | |
 | R-RULE-1 | UC-001, UC-002 | |
@@ -135,7 +135,7 @@
 | R-AC-24 | superseded | C-2: working hours are set in Google Calendar, not on a settings page |
 | R-AC-25 | superseded | C-2: breaks and blocked dates are set in Google Calendar, not on a settings page |
 | R-AC-26 | superseded | C-2: hour ranges are set in Google Calendar, so there is no settings page to validate them |
-| R-AC-27 | UC-005 | UC-005.AC4 |
+| R-AC-27 | superseded | C-4: a calendar change that removes booked time keeps the appointments Booked and flags them to the owner instead of auto-cancelling and emailing |
 | R-AC-28 | UC-004 | UC-004.AC2 |
 | R-TEST-1 | design | |
 | R-TEST-2 | design | |
