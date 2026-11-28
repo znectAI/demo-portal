@@ -52,6 +52,8 @@ REQ_DEF = re.compile(r"\*\*(R-[A-Z]+-\d+)\*\*")
 REQ_LIKE = re.compile(r"\*\*(R-[A-Za-z]+-[^*\s]*)\*\*")  # an attempt at an id, e.g. **R-use-9**
 STORY_ID = re.compile(r"\b[A-Z][A-Z0-9]*\.AC\d+\b")  # e.g. BOOT.AC2: story-level, not in specs
 AC_DEF = re.compile(r"\*\*(UC-\d{3}\.AC\d+)\*\*")
+# A criterion dropped or replaced keeps its id, retired: "- **UC-005.AC1** Removed — superseded by C-2"
+AC_RETIRED = re.compile(r"\*\*(UC-\d{3}\.AC\d+)\*\*\s*(?:Removed|Superseded)\b", re.IGNORECASE)
 REQ_CALL = re.compile(r"""req\(\s*((?:["'][^"']+["']\s*,?\s*)+)\)""")
 TS_TITLE_ID = re.compile(r"\[((?:UC-\d{3}\.AC\d+)|(?:EX-[A-Z]+-\d+))\]")
 YAML_BLOCK = re.compile(r"```yaml\n(.*?)```", re.DOTALL)
@@ -314,7 +316,10 @@ def check_use_cases(
             report.error(f"{name}: criterion {dup} is defined twice")
         for wrong in sorted({i for i in ids if not i.startswith(uc + ".")}):
             report.error(f"{name}: criterion {wrong} doesn't belong to {uc}")
-        criteria[uc] = ids
+        retired = set(AC_RETIRED.findall(text))
+        criteria[uc] = [i for i in ids if i not in retired]  # retired ids are never reused, nor tested
+        if ids and not criteria[uc]:
+            report.error(f"{name}: every criterion is retired; a use case needs at least one")
         for p in sorted(set(re.findall(r"\bP\d+\b", text))):
             if p not in patterns:
                 report.error(f"{name}: cites pattern {p}, which patterns.md doesn't define")
@@ -423,6 +428,56 @@ def examples_run_generically(root: Path) -> bool:
     return False
 
 
+def retired_criteria(root: Path) -> set[str]:
+    out: set[str] = set()
+    for path in (root / "specs/use-cases").glob("UC-*.md"):
+        out.update(AC_RETIRED.findall(path.read_text()))
+    return out
+
+
+BASELINES = "specs/baselines.md"
+BASELINE_TAG = re.compile(r"^(requirements|use-cases|design|plan)-v(\d+)$")
+
+
+def check_baselines(root: Path, report: Report) -> None:
+    """specs/baselines.md (written by the orchestrator): one row per signed-off baseline, at most
+    one current per layer, and every clarification a row was built from recorded."""
+    path = root / BASELINES
+    if not path.exists():
+        return
+    clar = root / CLARIFICATIONS
+    entries = set(re.findall(r"^## (C-\d+)\b", clar.read_text(), re.MULTILINE)) if clar.exists() else set()
+    seen: set[str] = set()
+    current: dict[str, list[str]] = {}
+    for raw in path.read_text().splitlines():
+        if not raw.lstrip().startswith("|"):
+            continue
+        cells = [c.strip() for c in raw.strip().strip("|").split("|")]
+        m = BASELINE_TAG.match(cells[0]) if cells else None
+        if not m:
+            continue
+        if len(cells) < 6:
+            report.error(f"{BASELINES}: {cells[0]} needs six columns")
+            continue
+        tag, built, status = cells[0], cells[2], cells[5]
+        if tag in seen:
+            report.error(f"{BASELINES}: {tag} has more than one row")
+        seen.add(tag)
+        if status == "current":
+            current.setdefault(m.group(1), []).append(tag)
+        for lo, hi in re.findall(r"\bC-(\d+)\.\.C-(\d+)\b", built):
+            for n in range(int(lo), int(hi) + 1):
+                if f"C-{n}" not in entries:
+                    report.error(f"{BASELINES}: {tag} was built from C-{n}, which {CLARIFICATIONS} "
+                                 "doesn't record")
+        for c in re.findall(r"(?<!\.)\bC-\d+\b(?!\.\.)", built):
+            if c not in entries:
+                report.error(f"{BASELINES}: {tag} was built from {c}, which {CLARIFICATIONS} doesn't record")
+    for layer, tags in sorted(current.items()):
+        if len(tags) > 1:
+            report.error(f"{BASELINES}: more than one current {layer} baseline ({', '.join(tags)})")
+
+
 def check_traceability(
     root: Path,
     criteria: dict[str, list[str]],
@@ -432,9 +487,13 @@ def check_traceability(
     report: Report,
 ) -> None:
     cited = test_citations(root)
+    retired = retired_criteria(root)
     for cid, files in sorted(cited.items()):
         if SPEC_ID.fullmatch(cid):
-            if cid not in known:
+            if cid in retired:
+                report.error(f"{', '.join(sorted(files))} cites {cid}, a retired criterion (removed or "
+                             "superseded): delete the test or point it at the criterion that replaced it")
+            elif cid not in known:
                 report.error(f"{', '.join(sorted(files))} cites {cid}, which no spec defines")
         elif STORY_ID.fullmatch(cid):
             report.notes.append(f"{cid} is a story-level criterion (not in specs)")
@@ -722,6 +781,7 @@ def run(root: Path, strict: bool = False) -> Report:
         report.error("no specs/constitution.md: not a spec-driven repo")
         return report
     req_ids = check_requirements(root, report)
+    check_baselines(root, report)
     arch = root / "specs/architecture"
     has_design = (arch / "overview.md").exists() or (arch / "model/canonical.yaml").exists()
     has_use_cases = any((root / "specs/use-cases").glob("UC-*.md"))
