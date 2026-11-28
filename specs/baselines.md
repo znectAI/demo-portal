@@ -1,0 +1,12 @@
+# Baselines
+
+Every signed-off version of this project's specs, by layer and newest first, written by the znectAI
+orchestrator. A baseline is a tag that never moves. Each layer has its own counter; "Built from"
+says what it was made from. Rows are never removed: an old baseline is marked superseded.
+
+| Baseline | Date | Built from | Changes | Signed off | Status |
+|---|---|---|---|---|---|
+| requirements-v1 | — | recorded before the manifest | — | — | current |
+| use-cases-v3 | 2026-11-28 | requirements-v1 + C-1..C-4 | — | Ravi (business owner), gate 1 | current |
+| use-cases-v2 | — | recorded before the manifest | — | — | superseded by use-cases-v3 |
+| use-cases-v1 | — | recorded before the manifest | — | — | superseded by use-cases-v2 |
