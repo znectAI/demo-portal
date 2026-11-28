@@ -47,7 +47,7 @@ The owner's busy times in Google Calendar, the slot length, and the resulting fr
 - **UC-005.AC1** Removed — superseded by C-2 (was R-AC-24: changing working hours on a settings page).
 - **UC-005.AC2** Removed — superseded by C-2 (was R-AC-25: breaks and blocked dates on a settings page).
 - **UC-005.AC3** Removed — superseded by C-2 (was R-AC-26: validating hour ranges on a settings page).
-- **UC-005.AC4** Given 2 Booked appointments on Friday afternoon, when the owner blocks that Friday so the time is no longer available, both appointments stay Booked and no cancellation email is sent; the owner is shown a list of the 2 affected appointments with the customer name, phone and email, so he can phone the customers or cancel them himself.
+- **UC-005.AC4** Given 2 Booked appointments on Friday afternoon, when the owner blocks that Friday so the time is no longer available, both appointments stay Booked and no cancellation email is sent; the owner is shown a list of the 2 affected appointments, each with the customer's name, phone, email and the appointment's date and time, so he knows which booking to phone about or cancel himself.
 
 ## Non-functional
 
