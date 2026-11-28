@@ -24,7 +24,7 @@ The owner has connected his Google Calendar and set the slot length and the busi
 
 1. The portal shows free slots for the next 30 days, grouped by day, in the business's local time.
 2. The customer picks a slot.
-3. The customer enters name and email (required), plus phone and a note of up to 500 characters (both optional per R-USE-4; see Assumptions), and a reminder time (default 15 minutes before).
+3. The customer enters name, email and phone (required), a note of up to 500 characters (optional), and a reminder time (default 15 minutes before).
 4. The customer reviews the summary and presses Confirm.
 5. The system re-checks that the slot is still free, both in the portal and as busy time in Google Calendar, then saves the appointment as Booked.
 6. A confirmation screen shows date, time and a "to cancel or change, please call" note with the business phone number.
@@ -35,7 +35,7 @@ The owner has connected his Google Calendar and set the slot length and the busi
 
 - **No free slots in the window:** the portal says so and shows the business phone number.
 - **Slot taken in the meantime:** the customer sees "This time was just booked, please pick another"; the slot list refreshes and the entered details are kept.
-- **Invalid details:** a missing or invalid name or email gives a field-level message and nothing is saved; a note longer than 500 characters does the same.
+- **Invalid details:** a missing or invalid name or email, or a missing phone, gives a field-level message and nothing is saved; a note longer than 500 characters does the same.
 - **Limit reached (R-RULE-8):** the customer is asked to phone the business.
 - **Google Calendar unreachable:** the booking stays confirmed, the event is retried for up to 24 hours, and the owner gets an alert email after 1 hour of failures.
 - **Confirmation email fails:** it is retried for up to 24 hours and the failure is logged, without affecting the saved booking.
@@ -72,6 +72,7 @@ The appointment (reference number, start and end, status, customer name, email, 
 - **UC-001.AC12** Given 10 booking attempts from one IP address in the last hour, an 11th attempt is refused with a "too many attempts, please try later or call" message, and a failed CAPTCHA also blocks Confirm. ← R-AC-13
 - **UC-001.AC13** Given a booking for 10:00 local time on the day after the clocks change, when it is saved, it is stored in UTC with the correct offset, and the confirmation email, the Google event and the reminder all use 10:00 local time. ← R-AC-14
 - **UC-001.AC14** Given the confirmation email fails to send, when a booking has been confirmed, the email is retried for up to 24 hours and each failure is logged, without affecting the saved booking.
+- **UC-001.AC15** Given the booking form, when the phone number is left empty, a message appears at that field and nothing is saved. (Provisional — depends on the answer to the open question on whether the phone number is required.)
 
 ## Non-functional
 
@@ -79,4 +80,4 @@ The customer books in under 2 minutes without phoning, and the owner sees the ap
 
 ## Assumptions
 
-- **Architect's assumption — phone required or optional:** R-USE-4 (step 3) calls the phone number optional, while R-RULE-7 and R-DATA-1 (both "stated") call it required, and R-AC-2/R-AC-6 do not test the phone. I have recorded both as written and left them for the business to reconcile at gate 1: if phone is optional, R-RULE-7 and R-DATA-1 need amending; if required, R-USE-4 does.
+- **Open question — phone required or optional:** R-USE-4 (step 3) calls the phone number optional, while R-RULE-7 and R-DATA-1 (both stated) call it required. This use case is written with phone required, matching the two stated items; if the business confirms phone is optional, the booking form drops the required flag on phone, R-RULE-7 and R-DATA-1 are amended, and UC-001.AC15 is removed.
