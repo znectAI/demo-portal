@@ -563,6 +563,27 @@ CONTEXT = {"GOAL", "HEAD", "SCOPE", "PEOPLE", "IDEA"}  # background: listed, not
 IN_USE_CASES = {"ROLE", "USE", "RULE", "AC"}  # must reach a use case
 IN_DESIGN = {"DATA", "INT", "SRC", "NFR", "SEC", "CON", "TEST"}  # the design's (gate 2)
 NOT_TRACED = ("out of scope", "superseded")  # allowed for any item, with a reason
+CLARIFICATIONS = "specs/clarifications.md"  # the client's answers to the architect's questions
+CLAR_ENTRY = re.compile(r"^## (C-\d+)\b(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+CLAR_REF = re.compile(r"\bC-\d+\b")
+
+
+def clarification_entries(root: Path, req_ids: set[str], report: Report) -> dict[str, set[str]] | None:
+    """specs/clarifications.md, if there is one: {C-n: the requirement ids it clarifies}."""
+    path = root / CLARIFICATIONS
+    if not path.exists():
+        return None
+    entries: dict[str, set[str]] = {}
+    for m in CLAR_ENTRY.finditer(path.read_text()):
+        cid, body = m.group(1), m.group(2)
+        line = re.search(r"^- Clarifies:(.*)$", body, re.MULTILINE)
+        ids = set(REQ_ID.findall(line.group(1))) if line else set()
+        if cid in entries:
+            report.error(f"{CLARIFICATIONS}: {cid} appears twice")
+        for i in sorted(ids - req_ids):
+            report.error(f"{CLARIFICATIONS}: {cid} clarifies {i}, which requirements.md doesn't define")
+        entries[cid] = ids
+    return entries
 
 
 def assumption_ids(text: str) -> set[str]:
@@ -588,6 +609,7 @@ def check_coverage(root: Path, req_ids: set[str], report: Report) -> None:
     cited: dict[str, set[str]] = {}  # requirement id -> use cases that cite it
     ac_sources: set[str] = set()
     ucs: set[str] = set()
+    clarified = clarification_entries(root, req_ids, report)
     for path in sorted((root / "specs/use-cases").glob("UC-*.md")):
         m = re.match(r"(UC-\d{3})-", path.name)
         if not m:
@@ -600,6 +622,8 @@ def check_coverage(root: Path, req_ids: set[str], report: Report) -> None:
             report.error(f"{name}: no 'Requirements: R-...' line naming the requirements it covers")
         for i in sorted(set(REQ_ID.findall(text)) - req_ids):
             report.error(f"{name}: cites {i}, which requirements.md doesn't define")
+        for c in sorted(set(CLAR_REF.findall(text)) - set(clarified or {})):
+            report.error(f"{name}: cites {c}, which {CLARIFICATIONS} doesn't record")
         for line_text in text.splitlines():
             found = AC_FROM.search(line_text)
             if found:
@@ -638,6 +662,8 @@ def check_coverage(root: Path, req_ids: set[str], report: Report) -> None:
         if low in NOT_TRACED:
             if not note:
                 report.error(f"{COVERAGE}: {rid} is {low}: say why in the note")
+            elif low == "superseded":
+                check_superseded(rid, note, clarified, report)
             continue
         if targets:
             for uc in sorted(targets - ucs):
@@ -662,6 +688,24 @@ def check_coverage(root: Path, req_ids: set[str], report: Report) -> None:
     traced = sum(1 for r in rows if re.search(r"\bUC-\d{3}\b", rows[r][0]))
     report.notes.append(f"coverage: {len(rows)} of {len(req_ids)} requirements accounted for, "
                         f"{traced} traced to use cases")
+
+
+def check_superseded(rid: str, note: str, clarified: dict[str, set[str]] | None, report: Report) -> None:
+    """A signed-off requirement is superseded only by a recorded answer (C-n) that clarifies it."""
+    refs = CLAR_REF.findall(note)
+    if not refs:
+        if clarified is None:
+            report.warn(f"{COVERAGE}: {rid} is superseded, but no clarification (C-n) records why")
+        else:
+            report.error(f"{COVERAGE}: {rid} is superseded: name the clarification (C-n) that "
+                         f"replaces it, from {CLARIFICATIONS}")
+        return
+    for c in refs:
+        if clarified is None or c not in clarified:
+            report.error(f"{COVERAGE}: {rid} is superseded by {c}, which {CLARIFICATIONS} doesn't record")
+        elif rid not in clarified[c]:
+            report.error(f"{COVERAGE}: {rid} is superseded by {c}, but {c} doesn't list {rid} under "
+                         "'Clarifies'")
 
 
 def _req_order(rid: str) -> tuple[str, int]:
