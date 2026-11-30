@@ -625,6 +625,15 @@ NOT_TRACED = ("out of scope", "superseded")  # allowed for any item, with a reas
 CLARIFICATIONS = "specs/clarifications.md"  # the client's answers to the architect's questions
 CLAR_ENTRY = re.compile(r"^## (C-\d+)\b(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 CLAR_REF = re.compile(r"\bC-\d+\b")
+CHANGE_REQUESTS = "specs/change-requests.md"   # approved change requests, written by the orchestrator
+CR_REF = re.compile(r"\bCR-\d+\b")
+
+
+def change_request_ids(root: Path) -> set[str]:
+    path = root / CHANGE_REQUESTS
+    if not path.exists():
+        return set()
+    return set(re.findall(r"^\|\s*(CR-\d+)\s*\|", path.read_text(), re.MULTILINE))
 
 
 def clarification_entries(root: Path, req_ids: set[str], report: Report) -> dict[str, set[str]] | None:
@@ -639,6 +648,10 @@ def clarification_entries(root: Path, req_ids: set[str], report: Report) -> dict
         ids = set(REQ_ID.findall(line.group(1))) if line else set()
         if cid in entries:
             report.error(f"{CLARIFICATIONS}: {cid} appears twice")
+        sup = re.search(r"^- Supersedes:(.*)$", body, re.MULTILINE)
+        for old in CLAR_REF.findall(sup.group(1)) if sup else []:
+            if old not in entries:
+                report.error(f"{CLARIFICATIONS}: {cid} supersedes {old}, which isn't an earlier entry")
         for i in sorted(ids - req_ids):
             report.error(f"{CLARIFICATIONS}: {cid} clarifies {i}, which requirements.md doesn't define")
         entries[cid] = ids
@@ -669,6 +682,7 @@ def check_coverage(root: Path, req_ids: set[str], report: Report) -> None:
     ac_sources: set[str] = set()
     ucs: set[str] = set()
     clarified = clarification_entries(root, req_ids, report)
+    registered = change_request_ids(root)
     for path in sorted((root / "specs/use-cases").glob("UC-*.md")):
         m = re.match(r"(UC-\d{3})-", path.name)
         if not m:
@@ -683,6 +697,8 @@ def check_coverage(root: Path, req_ids: set[str], report: Report) -> None:
             report.error(f"{name}: cites {i}, which requirements.md doesn't define")
         for c in sorted(set(CLAR_REF.findall(text)) - set(clarified or {})):
             report.error(f"{name}: cites {c}, which {CLARIFICATIONS} doesn't record")
+        for c in sorted(set(CR_REF.findall(text)) - registered):
+            report.error(f"{name}: cites {c}, which {CHANGE_REQUESTS} doesn't record")
         for line_text in text.splitlines():
             found = AC_FROM.search(line_text)
             if found:
@@ -734,8 +750,8 @@ def check_coverage(root: Path, req_ids: set[str], report: Report) -> None:
             continue
         if low == "context" and kind in CONTEXT:
             continue
-        if low == "design" and kind in IN_DESIGN:
-            continue
+        if kind in IN_DESIGN and (low == "design" or DESIGN_TARGET.search(where)):
+            continue  # the design items it names are checked by check_design_trace
         need = (
             "a use case (UC-nnn)" if kind in IN_USE_CASES
             else "'design'" if kind in IN_DESIGN
@@ -765,6 +781,202 @@ def check_superseded(rid: str, note: str, clarified: dict[str, set[str]] | None,
         elif rid not in clarified[c]:
             report.error(f"{COVERAGE}: {rid} is superseded by {c}, but {c} doesn't list {rid} under "
                          "'Clarifies'")
+    # A later answer about the same requirement replaces the earlier one: cite the newest, or a
+    # row could point at the very clarification a change request reversed.
+    about = [c for c, ids in (clarified or {}).items() if rid in ids]
+    newest = max(about, key=lambda c: int(c.split("-")[1]), default=None)
+    if newest and refs and newest not in refs and all(c in (clarified or {}) for c in refs):
+        report.error(f"{COVERAGE}: {rid} is superseded by {', '.join(refs)}, but {newest} is the newest "
+                     f"answer about {rid}: cite {newest}")
+
+
+# ---------------------------------------------------------------- design traceability (A4)
+
+ARCH = "specs/architecture"
+TESTING = "specs/testing.md"
+ADR_FILE = re.compile(r"(ADR-\d{3})-.+\.md$")
+DESIGN_TARGET = re.compile(
+    r"\b(?:NFR-\d+|INV-\d+|ADR-\d{3}|EX-[A-Z]+-\d+)\b"
+    r"|\b(?:consumers|model|persistence)/[\w.-]+|\btesting\.md\b"
+)
+RETIRED_MARK = re.compile(r"\b(?:Removed|Superseded)\b", re.IGNORECASE)
+UC_REF = re.compile(r"\bUC-\d{3}\b(?!\.AC)")
+AC_REF = re.compile(r"\bUC-\d{3}\.AC\d+\b")
+# Which design items each kind of requirement may land on.
+DESIGN_KINDS: dict[str, tuple[str, ...]] = {
+    "INT": ("consumers/",),
+    "NFR": ("NFR-",),
+    "SEC": ("NFR-", "ADR-", "consumers/"),
+    "CON": ("NFR-", "ADR-"),
+    "DATA": ("model/", "persistence/", "INV-"),
+    "SRC": ("model/", "persistence/", "consumers/"),
+    "TEST": ("testing.md", "NFR-"),
+}
+
+
+@dataclass
+class DesignItem:
+    id: str
+    where: str
+    text: str  # the text the item's citations are read from
+    retired: bool = False
+
+
+def _line(text: str, label: str) -> str:
+    m = re.search(rf"^{label}:\s*(.*)$", text, re.MULTILINE)
+    return m.group(1) if m else ""
+
+
+def design_items(root: Path, model: Canonical | None, report: Report) -> dict[str, DesignItem]:
+    """Every design item a requirement can land on, keyed by the id coverage.md names it by."""
+    items: dict[str, DesignItem] = {}
+
+    def add(item: DesignItem) -> None:
+        if item.id in items:
+            report.error(f"{item.where}: {item.id} is defined more than once")
+        items[item.id] = item
+
+    overview = root / ARCH / "overview.md"
+    for raw in overview.read_text().splitlines() if overview.exists() else []:
+        m = re.match(r"^\|\s*(NFR-\d+)\s*\|", raw)
+        if m:
+            add(DesignItem(m.group(1), "overview.md", raw, bool(RETIRED_MARK.search(raw))))
+    if model:
+        for inv in model.data.get("x-invariants") or []:
+            iid = str(inv.get("id"))
+            add(DesignItem(iid, "canonical.yaml", yaml.safe_dump(inv), bool(inv.get("retired"))))
+        for name, schema in model.defs.items():
+            if isinstance(schema, dict) and (schema.get("x-requirements") or schema.get("x-use-cases")):
+                cites = (schema.get("x-requirements") or []) + (schema.get("x-use-cases") or [])
+                text = " ".join(map(str, cites))
+                add(DesignItem(f"model/{name}", "canonical.yaml", text))
+    persistence = root / ARCH / "persistence.yaml"
+    try:
+        data = yaml.safe_load(persistence.read_text()) if persistence.exists() else {}
+        tables = (data or {}).get("tables") or {} if isinstance(data, dict) or data is None else {}
+    except yaml.YAMLError:
+        tables = {}  # reported by check_persistence
+    for table, spec in tables.items() if isinstance(tables, dict) else []:
+        if isinstance(spec, dict) and spec.get("requirements"):
+            cites = " ".join(map(str, spec["requirements"]))
+            add(DesignItem(f"persistence/{table}", "persistence.yaml", cites))
+    for path in sorted((root / ARCH / "consumers").glob("*.md")):
+        if path.name == "README.md":
+            continue
+        text = path.read_text()
+        retired = bool(RETIRED_MARK.search(_line(text, "Status")))
+        add(DesignItem(f"consumers/{path.stem}", rel(path, root), text, retired))
+        for block in YAML_BLOCK.findall(text):
+            try:
+                data = yaml.safe_load(block)
+            except yaml.YAMLError:
+                continue
+            if isinstance(data, dict) and "id" in data:
+                add(DesignItem(str(data["id"]), rel(path, root), text, retired or bool(data.get("retired"))))
+    for path in sorted((root / ARCH / "decisions").glob("ADR-*.md")):
+        m = ADR_FILE.match(path.name)
+        if not m:
+            report.error(f"{rel(path, root)}: project ADR files are ADR-nnn-<name>.md")
+            continue
+        text = path.read_text()
+        first = text.splitlines()[0] if text else ""
+        if not first.startswith(f"# {m.group(1)} "):
+            report.error(f"{rel(path, root)}: the first line must be '# {m.group(1)} <Title>'")
+        add(DesignItem(m.group(1), rel(path, root), text, bool(RETIRED_MARK.search(_line(text, "Status")))))
+    testing = root / TESTING
+    if testing.exists():
+        add(DesignItem("testing.md", TESTING, testing.read_text()))
+    return items
+
+
+def check_design_trace(
+    root: Path, req_ids: set[str], model: Canonical | None, live_criteria: set[str], report: Report
+) -> None:
+    """The design against the requirements and use cases (once both exist).
+
+    Design items name their sources: consumer specs and ADRs on lines "Requirements: R-INT-1"
+    and "Use cases: UC-001"; NFR rows in the row itself; invariants with `requirements: [...]`;
+    entities with `x-requirements: [...]` (and `x-use-cases`); persistence tables with
+    `requirements: [...]`; specs/testing.md anywhere in its text. specs/coverage.md's row for a
+    design requirement names the items it went to (`NFR-2, ADR-001`, `consumers/google-calendar`,
+    `model/Appointment`, `persistence/bookings`, `testing.md`), and each of them cites it."""
+    if not (root / ARCH / "overview.md").exists():
+        report.error(f"{ARCH}/overview.md is missing: the design starts there "
+                     "(layers, components, NFR table)")
+    items = design_items(root, model, report)
+    live_ucs = {p.name[:6] for p in (root / "specs/use-cases").glob("UC-*.md")}
+    platform = {m.group(1) for p in (root / ARCH / "decisions/platform").glob("P-ADR-*.md")
+                if (m := re.match(r"(P-ADR-\d{3})", p.name))}
+
+    for item in items.values():
+        if item.retired:
+            continue
+        for rid in sorted(set(REQ_ID.findall(item.text)) - req_ids):
+            report.error(f"{item.where}: {item.id} cites {rid}, which requirements.md doesn't define")
+        for uc in sorted(set(UC_REF.findall(item.text)) - live_ucs):
+            report.error(f"{item.where}: {item.id} cites {uc}, which isn't a use case")
+        for ac in sorted(set(AC_REF.findall(item.text)) - live_criteria):
+            report.error(f"{item.where}: {item.id} cites {ac}, which isn't a live criterion")
+        if item.id.startswith("NFR-"):
+            cells = [c for c in item.text.strip().strip("|").split("|")[1:]]
+            plain = re.sub(r"\b[A-Z]+(?:-[A-Z]+)?-\d+(?:\.AC\d+)?\b", "", " ".join(cells))
+            if not re.search(r"\d", plain):
+                report.error(f"overview.md: {item.id} has no number: a non-functional target is measurable")
+        if item.id.startswith("consumers/") and re.search(r"\bR-INT-\d+\b", _line(item.text, "Requirements")):
+            heads = [h.strip().lower() for h in re.findall(r"^## (.+)$", item.text, re.MULTILINE)]
+            for need in ("auth", "failure"):
+                if not any(h.startswith(need) for h in heads):
+                    report.error(f"{item.where}: an integration needs a '## {need.capitalize()}' section")
+        if item.id.startswith("ADR-"):
+            for p in re.findall(r"P-ADR-\d{3}", _line(item.text, "Amends")):
+                if p not in platform:
+                    report.error(f"{item.where}: amends {p}, which the project doesn't follow "
+                                 f"({ARCH}/decisions/platform/ has no copy)")
+
+    # Assumptions nobody confirmed one by one, where the design rests on them: listed in the
+    # overview, so the technical reviewer sees them first at gate 2.
+    guesses = assumption_ids((root / "specs/requirements/requirements.md").read_text())
+    rests_on = {rid for i in items.values() if not i.retired for rid in REQ_ID.findall(i.text)} & guesses
+    overview = root / ARCH / "overview.md"
+    flagged = assumption_ids(overview.read_text()) if overview.exists() else set()
+    for rid in sorted(rests_on - flagged, key=_req_order):
+        report.error(f"{ARCH}/overview.md: the design rests on {rid}, an assumption nobody confirmed; "
+                     "list it under '## Assumptions'")
+
+    path = root / COVERAGE
+    if not path.exists():
+        return  # reported by check_coverage
+    for raw in path.read_text().splitlines():
+        cells = [c.strip() for c in raw.strip().strip("|").split("|")] if raw.lstrip().startswith("|") else []
+        if len(cells) < 2 or cells[0] not in req_ids:
+            continue
+        rid, where = cells[0], cells[1]
+        kind = rid.split("-")[1]
+        if kind not in IN_DESIGN or where.lower() in NOT_TRACED or UC_REF.search(where):
+            continue
+        targets = DESIGN_TARGET.findall(where)
+        allowed = DESIGN_KINDS.get(kind, ())
+        if not targets:
+            report.error(f"{COVERAGE}: {rid} goes to {where or '(nothing)'}; now that the design exists, "
+                         f"name the design items it went to ({', '.join(a.rstrip('-/') for a in allowed)})")
+            continue
+        for t in targets:
+            item = items.get(t)
+            if item is None:
+                report.error(f"{COVERAGE}: {rid} goes to {t}, which the design doesn't define")
+            elif item.retired:
+                report.error(f"{COVERAGE}: {rid} goes to {t}, which is retired")
+            elif rid not in REQ_ID.findall(item.text):
+                report.error(f"{COVERAGE}: {rid} goes to {t}, but {t} doesn't cite it")
+        if not any(t.startswith(allowed) for t in targets if t in items):
+            report.error(f"{COVERAGE}: {rid} needs a design item of the right kind "
+                         f"({', '.join(a.rstrip('-/') for a in allowed)})")
+    live = sum(1 for i in items.values() if not i.retired)
+    report.notes.append(f"design: {live} items traced")
+
+
+def retired_design_ids(root: Path, model: Canonical | None) -> set[str]:
+    return {i.id for i in design_items(root, model, Report()).values() if i.retired}
 
 
 def _req_order(rid: str) -> tuple[str, int]:
@@ -812,7 +1024,15 @@ def run(root: Path, strict: bool = False) -> Report:
         | nfr_ids(root)
         | invariant_ids(model)
     )
-    check_traceability(root, criteria, examples, known, strict, report)
+    if req_ids and has_use_cases and has_design:
+        check_design_trace(root, req_ids, model, {i for ids in criteria.values() for i in ids}, report)
+    retired = retired_design_ids(root, model) if has_design else set()
+    examples = {stem: [i for i in ids if i not in retired] for stem, ids in examples.items()}
+    check_traceability(root, criteria, examples, known, strict, report)  # retired: reported below
+    for did, files in sorted(test_citations(root).items()):
+        if did in retired:
+            report.error(f"{', '.join(sorted(files))} cites {did}, a retired design item: delete the test "
+                         "or point it at the item that replaced it")
     if model:
         check_conformance(root, model, strict, report)
     return report
