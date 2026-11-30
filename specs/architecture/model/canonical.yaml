@@ -1,0 +1,252 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Canonical model — Appointment booking portal (Demo portal)
+description: >
+  The single internal model (P-ADR-002). Times are UTC ISO 8601 and stored in UTC
+  (R-RULE-9, R-SRC-6). Money does not appear: online payment is out of scope (R-DATA-5).
+  Phone is optional on a booking (C-1). Working hours, breaks and blocked dates are not
+  stored here; they are expressed as busy events in the owner's Google Calendar (C-2).
+
+$defs:
+  Appointment:
+    type: object
+    x-entity: true
+    x-requirements: [R-DATA-4, R-DATA-5, R-SRC-1, R-SRC-6, R-SEC-1]
+    x-use-cases: [UC-001, UC-002, UC-006]
+    additionalProperties: false
+    required:
+      - reference
+      - start_time
+      - end_time
+      - status
+      - customer_name
+      - customer_email
+      - reminder_choice
+      - reminder_status
+      - created_at
+      - google_sync_status
+      - flagged
+    properties:
+      reference:
+        type: string
+        description: Unique reference number shown to the customer (R-DATA-1).
+      start_time:
+        type: string
+        format: date-time
+        description: Appointment start, UTC (R-DATA-1).
+      end_time:
+        type: string
+        format: date-time
+        description: Appointment end, UTC (R-DATA-1).
+      status:
+        type: string
+        enum: [Booked, Cancelled]
+        description: Booked, or Cancelled after the owner removes the event (R-DATA-1, R-RULE-10).
+      customer_name:
+        type: string
+        minLength: 2
+        maxLength: 100
+        description: Customer name on the booking (UC-001).
+      customer_email:
+        type: string
+        format: email
+        description: Customer email; confirmation and reminder go here (UC-001).
+      customer_phone:
+        type: string
+        description: Optional (C-1). Shown only to the owner and in the confirmation to that customer.
+      note:
+        type: string
+        maxLength: 500
+        description: Optional free-text note (UC-001); may hold sensitive details (R-SEC-1).
+      reminder_choice:
+        type: string
+        enum: [15_min, 1_hour, 24_hours, none]
+        description: "Reminder timing: 15 minutes (default), 1 hour, 24 hours, or no reminder (R-RULE-1, R-RULE-6)."
+      reminder_status:
+        type: string
+        enum: [Pending, Sent, Skipped, Failed]
+        description: Whether the one reminder was sent, skipped (already past) or failed (R-DATA-1, UC-002).
+      reminder_due_time:
+        type: [string, "null"]
+        format: date-time
+        x-derived: true
+        description: start_time minus the reminder_choice offset; null when reminder_choice is none. Derived, never stored.
+      created_at:
+        type: string
+        format: date-time
+        description: When the booking was created, UTC (R-DATA-1, R-RULE-11).
+      google_event_id:
+        type: [string, "null"]
+        description: Id of the event in the owner's Google Calendar, stored once created (R-DATA-1, R-INT-3).
+      google_sync_status:
+        type: string
+        enum: [Pending, Synced, Failed]
+        description: Pending until the event is created, then Synced, or Failed after 24 h (R-DATA-1, R-INT-7, R-AC-3).
+      flagged:
+        type: boolean
+        description: >
+          True when a Google Calendar change removed time that held this Booked appointment;
+          the appointment stays Booked and is flagged so the owner can phone the customer or
+          cancel himself (C-4).
+
+  EmailLog:
+    type: object
+    x-entity: true
+    x-requirements: [R-DATA-3, R-SRC-3]
+    x-use-cases: [UC-001, UC-002, UC-003]
+    additionalProperties: false
+    required:
+      - id
+      - type
+      - recipient
+      - scheduled_time
+      - status
+      - attempts
+    properties:
+      id:
+        type: integer
+        description: Log entry id.
+      appointment_reference:
+        type: [string, "null"]
+        description: Appointment reference the email is about, when there is one (R-DATA-3).
+      type:
+        type: string
+        enum: [confirmation, reminder, daily_update, alert]
+        description: Kind of email (R-DATA-3).
+      recipient:
+        type: string
+        format: email
+        description: Customer or the owner's notification address (R-DATA-3).
+      scheduled_time:
+        type: string
+        format: date-time
+        description: When the email was due, UTC.
+      sent_time:
+        type: [string, "null"]
+        format: date-time
+        description: When it was sent, UTC; null until sent.
+      status:
+        type: string
+        enum: [Sent, Failed, Skipped]
+        description: Sent, Failed after retries, or Skipped (R-DATA-3, UC-002).
+      attempts:
+        type: integer
+        description: Number of send attempts so far (R-DATA-3, R-INT-14).
+
+  Settings:
+    type: object
+    x-entity: true
+    x-requirements: [R-RULE-2, R-RULE-9, R-SRC-6, R-SEC-1]
+    x-use-cases: [UC-001, UC-004, UC-002, UC-003]
+    additionalProperties: false
+    required:
+      - business_timezone
+      - slot_length_minutes
+      - business_phone
+      - business_address
+      - owner_notification_email
+    properties:
+      business_timezone:
+        type: string
+        description: IANA time zone set once by the owner; all display times use it (R-RULE-9, UC-004).
+      slot_length_minutes:
+        type: integer
+        enum: [15, 30, 45, 60]
+        description: One fixed appointment length (R-RULE-2, UC-004).
+      business_phone:
+        type: string
+        description: Phone shown in emails and the "please call to cancel" note (UC-004).
+      business_address:
+        type: string
+        description: Address shown in the reminder (UC-004, R-AC-15).
+      owner_notification_email:
+        type: string
+        format: email
+        description: Address for the daily update and owner alerts (UC-004, R-INT-13).
+    description: >
+      Only the booking settings the portal keeps. Working hours, breaks and blocked dates are
+      not here; they live in Google Calendar (C-2).
+
+  OwnerAccount:
+    type: object
+    x-entity: true
+    x-requirements: [R-SRC-5, R-SEC-4, R-SEC-1, R-SEC-3]
+    x-use-cases: [UC-004]
+    additionalProperties: false
+    required: [email, password_hash, totp_secret, failed_login_count]
+    properties:
+      email:
+        type: string
+        format: email
+        description: Owner login email (R-SEC-4).
+      password_hash:
+        type: string
+        description: Argon2 or bcrypt hash of the password; the plaintext is never stored (R-SRC-5).
+      totp_secret:
+        type: string
+        description: Authenticator-app secret for the one-time code (R-SEC-4). Secret class.
+      failed_login_count:
+        type: integer
+        description: Consecutive failed logins, for the 5-attempt lockout (R-SEC-4).
+      locked_until:
+        type: [string, "null"]
+        format: date-time
+        description: When the 15-minute lockout ends; null when not locked (R-SEC-4).
+
+  GoogleConnection:
+    type: object
+    x-entity: true
+    x-requirements: [R-SRC-4, R-SRC-5, R-SEC-1, R-SEC-3, R-INT-5, R-INT-6]
+    x-use-cases: [UC-004, UC-005, UC-006]
+    additionalProperties: false
+    required: [calendar_id, connection_status]
+    properties:
+      calendar_id:
+        type: string
+        description: The one Google Calendar the portal writes to, chosen by the owner (R-INT-6).
+      oauth_refresh_token:
+        type: [string, "null"]
+        description: Encrypted OAuth refresh token; null until connected. Secret class (R-INT-5, R-SRC-5).
+      connection_status:
+        type: string
+        enum: [connected, revoked, expired]
+        description: Connected, or revoked/expired so the owner sees the reconnect banner (R-INT-5).
+
+  AuditLog:
+    type: object
+    x-entity: true
+    x-requirements: [R-SEC-6]
+    x-use-cases: [UC-004]
+    additionalProperties: false
+    required: [id, occurred_at, actor_email, event_type]
+    properties:
+      id:
+        type: integer
+      occurred_at:
+        type: string
+        format: date-time
+        description: When the audited action happened, UTC.
+      actor_email:
+        type: string
+        format: email
+        description: The owner account that acted.
+      event_type:
+        type: string
+        enum: [login, settings_change]
+        description: Owner login or a settings change (R-SEC-6).
+      detail:
+        type: [string, "null"]
+        description: What changed and the old/new values, for a settings change.
+
+x-invariants:
+  - id: INV-1
+    rule: a slot (appointment start time) holds exactly one appointment; no two Booked appointments share a start time
+    requirements: [R-RULE-5]
+    use_cases: [UC-001]
+  - id: INV-2
+    rule: an appointment's start time is at least 2 hours after it is created and no more than 30 days ahead
+    requirements: [R-RULE-4]
+    use_cases: [UC-001]
+  - id: INV-3
+    rule: an email address has at most 2 upcoming Booked appointments at the same time
+    requirements: [R-RULE-8, R-SEC-5]
+    use_cases: [UC-001]

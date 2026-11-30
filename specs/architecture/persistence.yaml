@@ -1,0 +1,90 @@
+# Persistence — mapping of the canonical model to Postgres 16 (P-ADR-005).
+# One table per stored entity. Times are timestamptz and stored in UTC (R-SRC-6).
+# Money does not appear (R-DATA-5). Derived fields (reminder_due_time) are never stored.
+# The outbox (P-ADR-004) is platform infrastructure, not a canonical entity.
+
+tables:
+  appointments:
+    entity: Appointment
+    requirements: [R-SRC-1, R-SRC-6, R-SEC-1, R-SEC-6]
+    columns:
+      reference: { field: reference, type: text }
+      start_time: { field: start_time, type: timestamptz }
+      end_time: { field: end_time, type: timestamptz }
+      status: { field: status, type: text }
+      customer_name: { field: customer_name, type: text }
+      customer_email: { field: customer_email, type: text }
+      customer_phone: { field: customer_phone, type: text }
+      note: { field: note, type: text }
+      reminder_choice: { field: reminder_choice, type: text }
+      reminder_status: { field: reminder_status, type: text }
+      created_at: { field: created_at, type: timestamptz }
+      google_event_id: { field: google_event_id, type: text }
+      google_sync_status: { field: google_sync_status, type: text }
+      flagged: { field: flagged, type: boolean }
+    constraints:
+      - UNIQUE (reference)
+      - UNIQUE (start_time)   # INV-1 / R-RULE-5: one appointment per slot
+    retention: kept 12 months after the appointment date, then name, email, phone and note anonymised; reference, times and status kept for statistics (R-SRC-1)
+
+  email_log:
+    entity: EmailLog
+    requirements: [R-DATA-3, R-SRC-3, R-SEC-6]
+    columns:
+      id: { field: id, type: bigint }
+      appointment_reference: { field: appointment_reference, type: text }
+      type: { field: type, type: text }
+      recipient: { field: recipient, type: text }
+      scheduled_time: { field: scheduled_time, type: timestamptz }
+      sent_time: { field: sent_time, type: timestamptz }
+      status: { field: status, type: text }
+      attempts: { field: attempts, type: integer }
+    retention: deleted after 90 days (R-SRC-3)
+
+  settings:
+    entity: Settings
+    requirements: [R-SRC-6, R-SEC-1]
+    columns:
+      business_timezone: { field: business_timezone, type: text }
+      slot_length_minutes: { field: slot_length_minutes, type: integer }
+      business_phone: { field: business_phone, type: text }
+      business_address: { field: business_address, type: text }
+      owner_notification_email: { field: owner_notification_email, type: text }
+    retention: current values kept indefinitely; changes recorded in audit_log for 12 months (R-SEC-6)
+
+  owner_account:
+    entity: OwnerAccount
+    requirements: [R-SRC-5, R-SEC-3, R-SEC-4]
+    columns:
+      email: { field: email, type: text }
+      password_hash: { field: password_hash, type: text }
+      totp_secret: { field: totp_secret, type: text }
+      failed_login_count: { field: failed_login_count, type: integer }
+      locked_until: { field: locked_until, type: timestamptz }
+    retention: kept while the account is active; deleted when the account closes (R-SRC-5)
+
+  google_connection:
+    entity: GoogleConnection
+    requirements: [R-SRC-4, R-SRC-5, R-SEC-3]
+    columns:
+      calendar_id: { field: calendar_id, type: text }
+      oauth_refresh_token: { field: oauth_refresh_token, type: text }
+      connection_status: { field: connection_status, type: text }
+    retention: refresh token deleted immediately when the owner disconnects Google (R-SRC-5)
+
+  audit_log:
+    entity: AuditLog
+    requirements: [R-SEC-6]
+    columns:
+      id: { field: id, type: bigint }
+      occurred_at: { field: occurred_at, type: timestamptz }
+      actor_email: { field: actor_email, type: text }
+      event_type: { field: event_type, type: text }
+      detail: { field: detail, type: text }
+    retention: kept 12 months (R-SEC-6)
+
+# Every non-derived field of every entity above is stored. The only derived field is
+# Appointment.reminder_due_time (computed from start_time and reminder_choice), so it is not
+# listed here. Google busy times are cached transiently in memory (<= 5 minutes), never a table
+# (R-SRC-4).
+not_stored: []

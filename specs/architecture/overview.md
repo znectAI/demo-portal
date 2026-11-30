@@ -1,0 +1,114 @@
+# Architecture overview — Demo portal (Appointment booking)
+
+Requirements: R-CON-1, R-CON-2, R-CON-3, R-CON-4, R-CON-5, R-NFR-1, R-NFR-2, R-NFR-3, R-NFR-4, R-NFR-5, R-NFR-6, R-NFR-7, R-SEC-1, R-SEC-2, R-SEC-3, R-SEC-4, R-SEC-5, R-SEC-6
+
+The portal lets a business's customers book a single type of appointment themselves, instead of
+phoning the owner (R-GOAL-2). The owner's Google Calendar is the source of his availability: the
+portal offers only the free slots there, and writes every booking back to it as an event
+(R-HEAD-6, R-HEAD-8). A transactional email service sends the confirmation, reminder and daily
+update emails.
+
+## Platform decisions followed
+
+- **P-ADR-001** — specs in the repo are the source of truth.
+- **P-ADR-002** — one canonical model as JSON Schema in YAML; money in minor units (no money is
+  in scope, R-DATA-5).
+- **P-ADR-003** — the web UI gets view models from a backend-for-frontend (`/ui/api`).
+- **P-ADR-004** — outbound integrations go through an outbox, outside the domain transaction.
+- **P-ADR-005** — the default stack: Python 3.12 / FastAPI, Postgres 16, React + TypeScript.
+- **P-ADR-006** — layer boundaries: mapping at each interface, errors per layer.
+
+Project decisions the platform leaves open, and the security/compliance decisions that are not an
+integration's auth, are recorded as ADRs: **ADR-001** (data classification and protection),
+**ADR-002** (privacy, logging and audit), **ADR-003** (deployment, stack and hosting).
+
+## Layers and components
+
+The layers of P-ADR-005 / P-ADR-006, and the external systems:
+
+- **api** (FastAPI, the composition root): the web BFF (`/ui/api`) for the portal and settings
+  pages, and the email-service webhook endpoint.
+- **service** (domain): availability/slot computation, the booking command, the reminder and
+  daily-update jobs, the calendar sync and cancellation detection, the owner login and settings.
+- **repository** (SQLAlchemy Core + psycopg): row ↔ canonical mapping against Postgres.
+- **integrations** (httpx): the Google Calendar client and the email-service client.
+- **mapping**: view models for the web UI, the Google Calendar and email formats, the webhook
+  inbound format.
+- **jobs** (scheduler): poll busy times and event status every 5 minutes, send reminders every
+  minute, send the daily update at 07:00 local, and retry due outbox rows.
+
+```mermaid
+flowchart LR
+    subgraph Consumers
+        WebUI[web UI<br/>portal + settings]
+    end
+    subgraph Backend
+        BFF[api / BFF<br/>FastAPI]
+        SVC[service]
+        REPO[repository]
+        MAP[mapping]
+        INT[int<br/>httpx]
+        JOB[jobs / scheduler]
+        DB[(Postgres 16)]
+    end
+    subgraph External
+        GCal[Google Calendar API v3]
+        Mail[Transactional email service]
+    end
+    WebUI -- HTTP /ui/api --> BFF
+    BFF --> MAP --> SVC --> REPO --> DB
+    SVC --> MAP
+    INT --> MAP
+    SVC -- outbox (after commit) --> INT
+    JOB --> SVC
+    INT --> GCal
+    INT --> Mail
+    Mail -- delivery/bounce webhook --> BFF
+```
+
+The web UI talks only to its BFF over HTTP (P-ADR-003). Outbound calls to Google Calendar and the
+email service are made by `integrations` via the outbox after the domain transaction commits
+(P-ADR-004, R-CON-4). Two Google Calendar reads are *synchronous queries* rather than outbox
+writes: the free/busy re-check at Confirm (3-second timeout) and the busy-time read for slot
+filtering — both are reads for availability, not side-effecting sends.
+
+## Non-functional requirements
+
+| NFR | Requirement | Target | How it is verified | Requirements |
+|---|---|---|---|---|
+| NFR-1 | Portal availability | 99.5% per month (about 3.6 h of downtime); planned maintenance 22:00–06:00 local | uptime probe every 1 minute, tracked against the SLO | R-NFR-1 |
+| NFR-2 | Response time, 95th percentile | slot list under 1.5 s; Confirm under 2 s including the Google free/busy re-check; settings pages under 1 s | load test in staging before go-live (R-TEST-2) | R-NFR-2 |
+| NFR-3 | Capacity | 100 concurrent visitors and 200 bookings per day without slowing down | load test in staging against 100 concurrent visitors (R-TEST-2) | R-NFR-3 |
+| NFR-4 | Timeliness | confirmation email within 1 min; Google event within 5 min; reminder within 2 min of due; deletion detected within 15 min; daily update by 07:15 local | monitored through outbox age and job logs (NFR-7) | R-NFR-4 |
+| NFR-5 | Backup and recovery | daily backup plus point-in-time recovery; RPO 1 h; RTO 8 h; backups kept 30 days | restore drill in staging | R-NFR-5 |
+| NFR-6 | Usability | viewports 360 px and up; last 2 versions of Chrome, Safari, Edge and Firefox; WCAG 2.1 AA; English only | responsive and accessibility checks in CI | R-NFR-6 |
+| NFR-7 | Monitoring and alerting | uptime checked every 1 min; alert on error rate above 5% over 5 min, outbox jobs older than 1 h, or a missed daily update | alert rules in the ops dashboard | R-NFR-7 |
+| NFR-8 | Owner authentication | password 12+ characters plus a TOTP one-time code; 15-minute lockout after 5 failed attempts; 8-hour session | automated tests (R-TEST-2) and staging E2E | R-SEC-4 |
+| NFR-9 | Anti-abuse on the public portal | at most 10 booking attempts per IP per hour; CAPTCHA on Confirm; at most 2 upcoming appointments per email | automated tests (R-TEST-2) and staging E2E | R-SEC-5 |
+
+## Assumptions
+
+- **R-CON-3** — the design assumes a managed cloud platform with managed Postgres in a data
+  centre inside the business's country, costing under 50 USD/month at target volume. If no such
+  region exists the estimate is re-checked (already flagged in the requirement).
+- **Architect's assumption — slot grid for non-30-minute slots**: R-RULE-2 says slots "start on
+  the hour and half hour" and lets the owner choose 15, 30, 45 or 60 minutes. The 15, 30 and 60
+  minute lengths divide the half-hour grid evenly; a 45-minute slot starts on the hour or half
+  hour and leaves a 15-minute remainder. If the business wants 45-minute slots to pack tightly,
+  slot starts must be allowed on the quarter hour instead.
+- **Architect's assumption — CAPTCHA provider**: R-SEC-5 says "an invisible CAPTCHA (for example
+  Cloudflare Turnstile)". I assume Cloudflare Turnstile. If another provider is used, the
+  verification wiring in the web BFF changes.
+- **Architect's assumption — the privacy law to name**: R-SEC-2 leaves "the specific law still
+  needs to be named". The design applies the business's own national privacy law, with a
+  30-day deadline for access/deletion requests unless that law is stricter. ADR-002 is written
+  against this assumption.
+- **Architect's assumption — busy-time cache**: R-SRC-4 allows the busy-time cache to be "memory
+  or a cache table". I assume an in-memory cache with a 5-minute TTL, not a table. If the portal
+  ever runs more than one replica, this moves to a shared cache table to avoid per-replica staleness.
+- **Architect's assumption — who the "operator" is**: R-NFR-7 alerts "the operator"; R-INT-13
+  makes the owner's notification email the recipient of owner alerts. I assume operational alerts
+  go to the owner's notification email. If a separate operator exists, alert routing changes.
+- **Architect's assumption — single scheduler process**: the reminder (1 min), daily update
+  (07:00), calendar polling (5 min) and outbox retry jobs run in one lightweight background
+  worker process. If volume grows, they move to a dedicated scheduler without changing the specs.
