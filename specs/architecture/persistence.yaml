@@ -24,7 +24,7 @@ tables:
       flagged: { field: flagged, type: boolean }
     constraints:
       - UNIQUE (reference)
-      - UNIQUE (start_time)   # INV-1 / R-RULE-5: one appointment per slot
+      - partial unique index on (start_time) WHERE status = 'Booked'   # INV-1 / R-RULE-5: one Booked appointment per slot; a Cancelled slot may be re-booked
     retention: kept 12 months after the appointment date, then name, email, phone and note anonymised; reference, times and status kept for statistics (R-SRC-1)
 
   email_log:
