@@ -29,7 +29,8 @@ The layers of P-ADR-005 / P-ADR-006, and the external systems:
 - **api** (FastAPI, the composition root): the web BFF (`/ui/api`) for the portal and settings
   pages, and the email-service webhook endpoint.
 - **service** (domain): availability/slot computation, the booking command, the reminder and
-  daily-update jobs, the calendar sync and cancellation detection, the owner login and settings.
+  daily-update jobs, the calendar sync, cancellation detection and affected-appointment flagging,
+  the owner login and settings.
 - **repository** (SQLAlchemy Core + psycopg): row ↔ canonical mapping against Postgres.
 - **integrations** (httpx): the Google Calendar client and the email-service client.
 - **mapping**: view models for the web UI, the Google Calendar and email formats, the webhook
@@ -112,3 +113,9 @@ filtering — both are reads for availability, not side-effecting sends.
 - **Architect's assumption — single scheduler process**: the reminder (1 min), daily update
   (07:00), calendar polling (5 min) and outbox retry jobs run in one lightweight background
   worker process. If volume grows, they move to a dedicated scheduler without changing the specs.
+- **Architect's assumption — the flag is never auto-cleared**: UC-005.AC5 (C-4) says a Booked
+  appointment whose time was blocked is flagged to the owner, but not what clears the flag. I
+  assume `flagged` stays true until the owner resolves it — by deleting the event in Google
+  Calendar (which UC-006 turns into a Cancellation) or after the appointment has taken place. If
+  the owner instead wants a block removed to un-flag automatically, the busy-time read would also
+  clear the flag when the overlap disappears.

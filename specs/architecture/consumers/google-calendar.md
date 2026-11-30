@@ -13,9 +13,27 @@ Three flows, all against the Google Calendar API v3:
 1. **Create one event per booking** (portal → Google, P3). Runs through the outbox after the
    booking commits, never inside the booking transaction (R-INT-4, R-CON-4).
 2. **Read busy times** (Google → portal, read-only, P1). Every 5 minutes for the next 30 days to
-   filter slots, plus a synchronous free/busy re-check at Confirm (R-INT-2, R-INT-4).
+   filter slots and flag affected appointments, plus a synchronous free/busy re-check at Confirm
+   (R-INT-2, R-INT-4).
 3. **Poll the status of portal-created events** (Google → portal, read-only). Every 5 minutes to
    detect deletions and moves (R-INT-2, R-RULE-10).
+
+## Flagging affected appointments (UC-005.AC5)
+
+The busy-time read does not only filter slots — it also detects when the owner's own new busy time
+overlaps a Booked appointment. Every 5 minutes, after reading the owner's busy intervals, the
+portal compares each Booked appointment's `[start_time, end_time]` against them. The interval that
+belongs to the appointment's own portal-created event (known by its stored `google_event_id`) is
+excluded, so an appointment's own event never flags it. If any *other* busy interval overlaps the
+appointment, the owner has blocked time that held it (a break, a day off, reduced hours): the
+appointment stays Booked — it is not auto-cancelled and no cancellation email is sent — and its
+`flagged` field is set to true (C-4, R-USE-26). The owner then sees the affected appointments on
+the settings page (EX-WEB-4) and phones the customers or cancels them himself. Once set, the flag
+is not cleared by later calendar changes; the owner resolves it by cancelling the event (so UC-006
+marks it Cancelled) or after the appointment has taken place.
+
+This is distinct from UC-006: deleting or moving the appointment's own event makes it Cancelled;
+adding a busy event over its time flags it and keeps it Booked.
 
 ## Direction and format
 

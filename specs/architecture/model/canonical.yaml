@@ -11,7 +11,7 @@ $defs:
     type: object
     x-entity: true
     x-requirements: [R-DATA-4, R-DATA-5, R-SRC-1, R-SRC-6, R-SEC-1]
-    x-use-cases: [UC-001, UC-002, UC-006]
+    x-use-cases: [UC-001, UC-002, UC-005, UC-006]
     additionalProperties: false
     required:
       - reference
@@ -84,9 +84,10 @@ $defs:
       flagged:
         type: boolean
         description: >
-          True when a Google Calendar change removed time that held this Booked appointment;
-          the appointment stays Booked and is flagged so the owner can phone the customer or
-          cancel himself (C-4).
+          True when a Google Calendar change removed time that held this Booked appointment
+          (UC-005.AC5); the appointment stays Booked and is flagged so the owner can phone the
+          customer or cancel himself (C-4). Set by the calendar busy-time read when new busy
+          time overlaps the appointment beyond its own event; never auto-cleared.
 
   EmailLog:
     type: object

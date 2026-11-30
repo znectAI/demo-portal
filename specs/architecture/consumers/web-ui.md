@@ -2,7 +2,7 @@
 
 Status: Active
 Requirements: R-CON-1, R-SRC-6, R-NFR-6, R-SEC-4, R-SEC-5
-Use cases: UC-001, UC-004
+Use cases: UC-001, UC-004, UC-005
 Pattern: P1, P2 (and P-ADR-003 BFF view models)
 
 The React + TypeScript front end (P-ADR-005). It renders two surfaces: the public booking portal
@@ -32,6 +32,16 @@ directly.
 Customers see only free/busy slots, never other customers' details (R-ROLE-1). The owner sees all
 appointment and customer data (R-ROLE-2). Free/busy is public; customer data is Confidential
 (R-SEC-1).
+
+## Flagged appointments view
+
+The owner's settings page also shows the appointments a Google Calendar change affected
+(UC-005.AC5, C-4): each appointment that stays Booked with `flagged = true`, listed with the
+customer's name, phone, email and the appointment's date and time, so the owner knows which booking
+to phone about or cancel himself. This is read-only — the portal does not cancel or reschedule in
+the UI (R-SCOPE-6); the owner phones the customer or deletes the event in Google Calendar (which
+UC-006 turns into a Cancellation). The list arrives as a BFF view model (P-ADR-003); customer data
+is Confidential and shown only to the owner (R-SEC-1, R-ROLE-2).
 
 ## Failure
 
@@ -90,4 +100,23 @@ output:
     reminder_choice: "15_min"
     start_time: "2026-12-01T09:00:00Z"
     end_time: "2026-12-01T09:30:00Z"
+```
+
+```yaml
+id: EX-WEB-4
+mapping: to_flagged_appointments_view
+input:
+  appointments:
+    - reference: "APT-0001"
+      customer_name: "A. Customer"
+      customer_phone: "01234 567890"
+      customer_email: "customer@example.com"
+      start_time: "2026-12-04T14:00:00Z"
+  timezone: "Europe/Amsterdam"
+output:
+  flaggedAppointments:
+    - name: "A. Customer"
+      phone: "01234 567890"
+      email: "customer@example.com"
+      dateTime: "Friday 4 December, 14:00"
 ```
