@@ -68,47 +68,47 @@
 | R-RULE-11 | UC-003 | |
 | R-DATA-1 | superseded | C-1: the phone number is optional, not required |
 | R-DATA-2 | superseded | C-2: working hours, breaks and blocked dates live in Google Calendar, not the portal; the settings page keeps only time zone, slot length and business contact details |
-| R-DATA-3 | design | |
-| R-DATA-4 | design | |
-| R-DATA-5 | design | |
-| R-INT-1 | design | |
-| R-INT-2 | design | |
-| R-INT-3 | design | |
-| R-INT-4 | design | |
-| R-INT-5 | design | |
-| R-INT-6 | design | |
-| R-INT-7 | design | |
-| R-INT-8 | design | |
-| R-INT-9 | design | |
-| R-INT-10 | design | |
-| R-INT-11 | design | |
-| R-INT-12 | design | |
-| R-INT-13 | design | |
-| R-INT-14 | design | |
-| R-SRC-1 | design | |
+| R-DATA-3 | model/EmailLog, persistence/email_log | |
+| R-DATA-4 | model/Appointment | |
+| R-DATA-5 | model/Appointment | no money or payment fields |
+| R-INT-1 | consumers/google-calendar | |
+| R-INT-2 | consumers/google-calendar | |
+| R-INT-3 | consumers/google-calendar | |
+| R-INT-4 | consumers/google-calendar | |
+| R-INT-5 | consumers/google-calendar | |
+| R-INT-6 | consumers/google-calendar | |
+| R-INT-7 | consumers/google-calendar | |
+| R-INT-8 | consumers/email-service | |
+| R-INT-9 | consumers/email-service | |
+| R-INT-10 | consumers/email-service | |
+| R-INT-11 | consumers/email-service | |
+| R-INT-12 | consumers/email-service | |
+| R-INT-13 | consumers/email-service | |
+| R-INT-14 | consumers/email-service | |
+| R-SRC-1 | model/Appointment, persistence/appointments | |
 | R-SRC-2 | superseded | C-2: working hours, breaks and blocked dates are not entered on the settings page; it holds only time zone, slot length and business contact details |
-| R-SRC-3 | design | |
-| R-SRC-4 | design | |
-| R-SRC-5 | design | |
-| R-SRC-6 | design | |
-| R-NFR-1 | design | |
-| R-NFR-2 | design | |
-| R-NFR-3 | design | |
-| R-NFR-4 | design | |
-| R-NFR-5 | design | |
-| R-NFR-6 | design | |
-| R-NFR-7 | design | |
-| R-SEC-1 | design | |
-| R-SEC-2 | design | |
-| R-SEC-3 | design | |
-| R-SEC-4 | design | |
-| R-SEC-5 | design | |
-| R-SEC-6 | design | |
-| R-CON-1 | design | |
-| R-CON-2 | design | |
-| R-CON-3 | design | |
-| R-CON-4 | design | |
-| R-CON-5 | design | |
+| R-SRC-3 | model/EmailLog, persistence/email_log | |
+| R-SRC-4 | consumers/google-calendar | |
+| R-SRC-5 | model/OwnerAccount, model/GoogleConnection | |
+| R-SRC-6 | model/Appointment, persistence/appointments, consumers/web-ui | |
+| R-NFR-1 | NFR-1 | |
+| R-NFR-2 | NFR-2 | |
+| R-NFR-3 | NFR-3 | |
+| R-NFR-4 | NFR-4 | |
+| R-NFR-5 | NFR-5 | |
+| R-NFR-6 | NFR-6 | |
+| R-NFR-7 | NFR-7 | |
+| R-SEC-1 | ADR-001 | |
+| R-SEC-2 | ADR-002 | |
+| R-SEC-3 | ADR-001 | |
+| R-SEC-4 | NFR-8 | |
+| R-SEC-5 | NFR-9 | |
+| R-SEC-6 | ADR-002 | |
+| R-CON-1 | ADR-003 | |
+| R-CON-2 | ADR-003 | |
+| R-CON-3 | ADR-003 | |
+| R-CON-4 | ADR-003 | |
+| R-CON-5 | ADR-003 | |
 | R-AC-1 | UC-001 | UC-001.AC1 |
 | R-AC-2 | UC-001 | UC-001.AC2 |
 | R-AC-3 | UC-001 | UC-001.AC3 |
@@ -137,10 +137,10 @@
 | R-AC-26 | superseded | C-2: hour ranges are set in Google Calendar, so there is no settings page to validate them |
 | R-AC-27 | superseded | C-4: a calendar change that removes booked time keeps the appointments Booked and flags them to the owner instead of auto-cancelling and emailing |
 | R-AC-28 | UC-004 | UC-004.AC2 |
-| R-TEST-1 | design | |
-| R-TEST-2 | design | |
-| R-TEST-3 | design | |
-| R-TEST-4 | design | |
-| R-TEST-5 | design | |
-| R-TEST-6 | design | |
-| R-TEST-7 | design | |
+| R-TEST-1 | testing.md | |
+| R-TEST-2 | testing.md | |
+| R-TEST-3 | testing.md | |
+| R-TEST-4 | testing.md | |
+| R-TEST-5 | testing.md | |
+| R-TEST-6 | testing.md | |
+| R-TEST-7 | testing.md | |
