@@ -31,6 +31,10 @@ stage is checked as far as it goes:
                  ("Requirements: R-USE-1, ..."), every id cited exists, and specs/coverage.md
                  accounts for every requirement (see check_coverage).
   design         everything.
+  delivery plan  specs/plan.yaml (once the design exists): milestones and stories; every live
+                 criterion delivered by exactly one story; every NFR row, invariant, mapping
+                 example, consumer and entity built by at least one; dependencies acyclic and
+                 never on a later milestone; story sizes within --max-story-lines.
 """
 
 from __future__ import annotations
@@ -984,10 +988,159 @@ def _req_order(rid: str) -> tuple[str, int]:
     return kind, int(n) if n.isdigit() else 0
 
 
+# ---------------------------------------------------------------- delivery plan (A5)
+
+PLAN = "specs/plan.yaml"
+STORY_KEY = re.compile(r"^S-\d{3}$")
+MILESTONE_KEY = re.compile(r"^M\d+$")
+FOUNDATION = "foundation"
+DEFAULT_STORY_LINES = 500  # the build pipeline's default max_diff_lines: a story's PR can't be larger
+# Design items every one of which some story must build (the rest, ADRs, tables and testing.md,
+# may be named but needn't be).
+MUST_BUILD = ("NFR-", "INV-", "EX-", "consumers/", "model/")
+
+
+def check_plan(
+    root: Path, criteria: dict[str, list[str]], model: Canonical | None, report: Report,
+    max_story_lines: int = DEFAULT_STORY_LINES,
+) -> None:
+    """specs/plan.yaml, the delivery plan, against the use cases and the design.
+
+    Milestones in order; stories with frozen ids S-nnn, each under a use case (or "foundation"),
+    delivering criteria and building design items, depending on earlier stories. Every live
+    criterion is delivered by exactly one live story, and every NFR row, invariant, mapping
+    example, consumer and entity is built by at least one."""
+    data = load_yaml(root / PLAN, report)
+    if not isinstance(data, dict):
+        if data is not None:
+            report.error(f"{PLAN}: expected a mapping with 'milestones' and 'stories'")
+        return
+    milestones = data.get("milestones") or []
+    stories = data.get("stories") or []
+    if not isinstance(milestones, list) or not milestones:
+        report.error(f"{PLAN}: no milestones")
+        milestones = []
+    if not isinstance(stories, list) or not stories:
+        report.error(f"{PLAN}: no stories")
+        stories = []
+
+    order: dict[str, int] = {}
+    for i, m in enumerate(milestones):
+        mid = str(m.get("id")) if isinstance(m, dict) else ""
+        if not MILESTONE_KEY.match(mid):
+            report.error(f"{PLAN}: milestone {mid or i + 1}: ids are M1, M2, ...")
+            continue
+        if mid in order:
+            report.error(f"{PLAN}: milestone {mid} is defined twice")
+        if not str(m.get("title") or "").strip() or not str(m.get("goal") or "").strip():
+            report.error(f"{PLAN}: milestone {mid} needs a title and a goal")
+        order[mid] = i
+
+    live_ucs = set(criteria)
+    live_criteria = {c for ids in criteria.values() for c in ids}
+    retired_acs = retired_criteria(root)
+    items = design_items(root, model, Report())
+    by_id: dict[str, dict] = {}
+    entries: list[tuple[str, dict]] = []
+    for s in stories:
+        sid = str(s.get("id")) if isinstance(s, dict) else ""
+        if not STORY_KEY.match(sid):
+            report.error(f"{PLAN}: story {sid or '?'}: ids are S-001, S-002, ...")
+            continue
+        if sid in by_id:
+            report.error(f"{PLAN}: story {sid} is defined twice (ids are never reused)")
+        by_id.setdefault(sid, s)
+        entries.append((sid, s))
+
+    def ids(s: dict, key: str) -> list[str]:
+        v = s.get(key) or []
+        return [str(x) for x in v] if isinstance(v, list) else [str(v)]
+
+    live = {sid: s for sid, s in by_id.items() if not s.get("retired")}
+    delivered: dict[str, list[str]] = {}
+    built: set[str] = set()
+    for sid, s in entries:
+        if s.get("retired"):
+            if not RETIRED_MARK.search(str(s["retired"])):
+                report.error(f"{PLAN}: {sid} retired: say 'Removed' or 'Superseded by S-nnn (CR-n)'")
+            if ids(s, "delivers"):
+                report.error(f"{PLAN}: {sid} is retired and still delivers criteria")
+            continue
+        where = f"{PLAN}: {sid}"
+        if not str(s.get("title") or "").strip():
+            report.error(f"{where} has no title")
+        if str(s.get("milestone")) not in order:
+            report.error(f"{where} is in milestone {s.get('milestone')}, which the plan doesn't define")
+        parent = str(s.get("parent") or "")
+        if parent != FOUNDATION and parent not in live_ucs:
+            report.error(f"{where}: parent {parent or '(none)'} is neither a use case nor '{FOUNDATION}'")
+        for ac in ids(s, "delivers"):
+            if ac in retired_acs:
+                report.error(f"{where} delivers {ac}, a retired criterion")
+            elif ac not in live_criteria:
+                report.error(f"{where} delivers {ac}, which no use case defines")
+            else:
+                delivered.setdefault(ac, []).append(sid)
+                if parent != FOUNDATION and not ac.startswith(parent + "."):
+                    report.warn(f"{where} delivers {ac} but sits under {parent}")
+        for d in ids(s, "design"):
+            item = items.get(d)
+            if item is None:
+                report.error(f"{where} builds {d}, which the design doesn't define")
+            elif item.retired:
+                report.error(f"{where} builds {d}, which is retired")
+            else:
+                built.add(d)
+        for dep in ids(s, "depends_on"):
+            if dep not in by_id:
+                report.error(f"{where} depends on {dep}, which the plan doesn't define")
+            elif by_id[dep].get("retired"):
+                report.error(f"{where} depends on {dep}, which is retired")
+            elif order.get(str(by_id[dep].get("milestone")), -1) > order.get(str(s.get("milestone")), -1):
+                report.error(f"{where} depends on {dep}, which is in a later milestone")
+        size = s.get("size") or {}
+        lines = size.get("diff_lines") if isinstance(size, dict) else None
+        if not isinstance(lines, int) or lines <= 0:
+            report.error(f"{where} needs size: {{files: n, diff_lines: n}}")
+        elif lines > max_story_lines:
+            report.error(f"{where} is {lines} diff lines; split it (a story is at most {max_story_lines})")
+        if not str(s.get("notes") or "").strip():
+            report.error(f"{where} has no notes (its scope, and what is left to other stories)")
+
+    # Dependencies form no cycle.
+    state: dict[str, int] = {}
+
+    def visit(sid: str, path: list[str]) -> None:
+        if state.get(sid) == 2:
+            return
+        if state.get(sid) == 1:
+            report.error(f"{PLAN}: dependency cycle {' -> '.join(path[path.index(sid):] + [sid])}")
+            return
+        state[sid] = 1
+        for dep in ids(live[sid], "depends_on"):
+            if dep in live:
+                visit(dep, path + [sid])
+        state[sid] = 2
+
+    for sid in live:
+        visit(sid, [])
+
+    for ac in sorted(live_criteria):
+        who = delivered.get(ac, [])
+        if not who:
+            report.error(f"{PLAN}: no story delivers {ac}")
+        elif len(who) > 1:
+            report.error(f"{PLAN}: {ac} is delivered by {', '.join(who)}; exactly one story delivers it")
+    for d, item in sorted(items.items()):
+        if not item.retired and d.startswith(MUST_BUILD) and d not in built:
+            report.error(f"{PLAN}: no story builds {d}")
+    report.notes.append(f"delivery plan: {len(live)} stories in {len(order)} milestones")
+
+
 # ---------------------------------------------------------------- main
 
 
-def run(root: Path, strict: bool = False) -> Report:
+def run(root: Path, strict: bool = False, max_story_lines: int = DEFAULT_STORY_LINES) -> Report:
     report = Report()
     if not (root / "specs" / "constitution.md").exists():
         report.error("no specs/constitution.md: not a spec-driven repo")
@@ -1033,6 +1186,11 @@ def run(root: Path, strict: bool = False) -> Report:
         if did in retired:
             report.error(f"{', '.join(sorted(files))} cites {did}, a retired design item: delete the test "
                          "or point it at the item that replaced it")
+    if (root / PLAN).exists():
+        if req_ids and has_use_cases and has_design:
+            check_plan(root, criteria, model, report, max_story_lines)
+        else:
+            report.error(f"{PLAN}: a delivery plan needs requirements, use cases and the design first")
     if model:
         check_conformance(root, model, strict, report)
     return report
@@ -1049,8 +1207,10 @@ def main(argv: list[str] | None = None) -> int:
         help="unplanned and untested work are errors too (for a finished system)",
     )
     parser.add_argument("--quiet", action="store_true", help="only errors and warnings")
+    parser.add_argument("--max-story-lines", type=int, default=DEFAULT_STORY_LINES,
+                        help=f"largest story the delivery plan may size (default {DEFAULT_STORY_LINES})")
     args = parser.parse_args(argv)
-    report = run(args.root.resolve(), args.strict)
+    report = run(args.root.resolve(), args.strict, args.max_story_lines)
     for line in report.errors:
         print(f"ERROR  {line}")
     for line in report.warnings:
