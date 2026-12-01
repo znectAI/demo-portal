@@ -11,3 +11,4 @@ says what it was made from. Rows are never removed: an old baseline is marked su
 | use-cases-v3 | 2026-11-28 | requirements-v1 + C-1..C-4 | — | Ravi (business owner), gate 1 | superseded by use-cases-v4 |
 | use-cases-v2 | — | recorded before the manifest | — | — | superseded by use-cases-v3 |
 | use-cases-v1 | — | recorded before the manifest | — | — | superseded by use-cases-v2 |
+| design-v1 | 2026-12-01 | use-cases-v4 | — | znectAI architect (technical reviewer (znectAI)), gate 2 | current |
