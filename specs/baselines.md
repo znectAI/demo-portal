@@ -7,8 +7,10 @@ says what it was made from. Rows are never removed: an old baseline is marked su
 | Baseline | Date | Built from | Changes | Signed off | Status |
 |---|---|---|---|---|---|
 | requirements-v1 | — | recorded before the manifest | — | — | current |
-| use-cases-v4 | 2026-11-30 | requirements-v1 + C-1..C-4 | CR-1 | Ravi (business owner), gate 1 | current |
+| use-cases-v4 | 2026-11-30 | requirements-v1 + C-1..C-4 | CR-1 | Ravi (business owner), gate 1 | superseded by use-cases-v5 |
 | use-cases-v3 | 2026-11-28 | requirements-v1 + C-1..C-4 | — | Ravi (business owner), gate 1 | superseded by use-cases-v4 |
 | use-cases-v2 | — | recorded before the manifest | — | — | superseded by use-cases-v3 |
 | use-cases-v1 | — | recorded before the manifest | — | — | superseded by use-cases-v2 |
-| design-v1 | 2026-12-01 | use-cases-v4 | — | znectAI architect (technical reviewer (znectAI)), gate 2 | current |
+| design-v1 | 2026-12-01 | use-cases-v4 | — | znectAI architect (technical reviewer (znectAI)), gate 2 | superseded by design-v2 |
+| use-cases-v5 | 2026-12-02 | requirements-v1 + C-1..C-4 | CR-2 | Ravi (business owner), by hand on merge (no gate run) | current |
+| design-v2 | 2026-12-02 | use-cases-v5 | CR-2 | Ravi (business owner), by hand on merge (no gate run) | current |

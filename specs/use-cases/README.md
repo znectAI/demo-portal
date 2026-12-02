@@ -13,6 +13,7 @@ least one test that names it.
 | UC-004 | Connect Google Calendar and configure booking settings | Business owner | Connect the calendar and set slot length, time zone and business details |
 | UC-005 | Maintain availability | Business owner | Control when customers may book via his Google Calendar |
 | UC-006 | Detect cancelled and moved appointments | System | Keep bookings in step with calendar deletions and moves |
+| UC-007 | Handle a customer's privacy request | Customer, Business owner | Read the privacy notice; the owner finds, exports or deletes a customer's data by email |
 
 ## Not in scope
 
