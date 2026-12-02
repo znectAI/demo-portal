@@ -224,7 +224,7 @@ stories:
     parent: UC-004
     delivers: [UC-004.AC3, UC-004.AC4]
     design: [EX-WEB-16, EX-WEB-17]
-    depends_on: [S-002, S-003, S-007]
+    depends_on: [S-002, S-003, S-007, S-008]
     size: {files: 11, diff_lines: 470}
     notes: >
       The settings service and the O2 Settings screen: slot length (15/30/45/60), business time
@@ -312,7 +312,7 @@ stories:
     parent: foundation
     delivers: []
     design: [NFR-1, NFR-5, NFR-7]
-    depends_on: [S-001]
+    depends_on: [S-001, S-003, S-004, S-018]
     size: {files: 6, diff_lines: 300}
     notes: >
       Operational configuration and checks for the managed platform: the 1-minute uptime probe
