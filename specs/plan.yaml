@@ -1,0 +1,379 @@
+plan: 1
+milestones:
+  - id: M1
+    title: Foundation
+    goal: >
+      The app runs in CI with the canonical model, Postgres persistence and migrations, the
+      outbox, the two integration clients and owner sign-in in place.
+  - id: M2
+    title: Booking
+    goal: >
+      A visitor can pick a free slot, enter their details, confirm, and get a confirmation email
+      and a Google Calendar event.
+  - id: M3
+    title: Calendar sync and settings
+    goal: >
+      The owner connects Google Calendar and sets the slot length and time zone, and the portal
+      keeps bookings in step with calendar changes (busy time, cancellations, flagging).
+  - id: M4
+    title: Reminders, daily update and operations
+    goal: >
+      Reminders and the daily booking update are sent on schedule, and the system is monitored,
+      backed up and its expired data removed.
+  - id: M5
+    title: Privacy
+    goal: >
+      The privacy notice is public and the owner can search, export and delete a customer's data
+      from the settings pages.
+stories:
+  - id: S-001
+    title: Backend skeleton, CI, health check and trace id
+    milestone: M1
+    parent: foundation
+    delivers: []
+    design: [ADR-002, ADR-003, NFR-7, NFR-10]
+    depends_on: []
+    size: {files: 14, diff_lines: 430}
+    notes: >
+      FastAPI project skeleton per P-ADR-005 with the layer folders of P-ADR-006 (api, service,
+      repository, integrations, mapping, jobs, canonical), pyproject with ruff, import-linter and
+      pytest, CI job, and a health endpoint. Builds the P-ADR-007 backend half: traceparent
+      middleware with trace id in a context variable, one-JSON-line-per-entry logging with masked
+      email/phone (ADR-002), and the 500 problem+json with only traceId. No entities (S-003), no
+      outbox (S-004); the web UI's half of the trace and the error reference is S-002.
+  - id: S-002
+    title: Web-app skeleton, BFF client, routing and error view
+    milestone: M1
+    parent: foundation
+    delivers: []
+    design: [consumers/web-ui, EX-WEB-21, NFR-6, NFR-10]
+    depends_on: [S-001]
+    size: {files: 16, diff_lines: 480}
+    notes: >
+      React + TypeScript + Vite app per P-ADR-005, one accessible component library for every
+      screen, the BFF client that sends traceparent on each /ui/api call, and the routing and
+      login shell for the public portal and owner surfaces. Builds the web UI's half of P-ADR-007
+      (send traceparent, show the 8-character reference) as the generic error view EX-WEB-21, and
+      sets up the responsive/accessibility CI checks (NFR-6). Individual screens are left to their
+      stories; owner login content is S-007.
+  - id: S-003
+    title: Canonical model, persistence and migrations
+    milestone: M1
+    parent: foundation
+    delivers: []
+    design:
+      - model/Appointment
+      - model/EmailLog
+      - model/Settings
+      - model/OwnerAccount
+      - model/GoogleConnection
+      - model/AuditLog
+      - persistence/appointments
+      - persistence/email_log
+      - persistence/settings
+      - persistence/owner_account
+      - persistence/google_connection
+      - persistence/audit_log
+    depends_on: [S-001]
+    size: {files: 14, diff_lines: 460}
+    notes: >
+      app/canonical Pydantic models and enums mirroring canonical.yaml (with a conformance test),
+      the SQLAlchemy Core repository with row-to-canonical mapping, and Alembic migrations for all
+      six tables, including the partial unique index on appointments.start_time for status Booked
+      (the INV-1 database side) and the trace_id columns on email_log and audit_log. No services,
+      BFF endpoints or jobs yet; the outbox table is platform infrastructure and lives in S-004.
+  - id: S-004
+    title: Outbox and retry job with trace id carry-over
+    milestone: M1
+    parent: foundation
+    delivers: []
+    design: [NFR-4]
+    depends_on: [S-003]
+    size: {files: 8, diff_lines: 410}
+    notes: >
+      The outbox platform infrastructure from P-ADR-004: a sender registry, an outbox-row write in
+      the same transaction as the domain change, an immediate best-effort send after commit, and a
+      retry job with exponential backoff and a stable idempotency key. Each row carries trace_id
+      and the job restores it before each send and retry (P-ADR-007). Realises the NFR-4 outbox
+      timeliness (confirmation within 1 minute, event within 5 minutes); the email and Google
+      clients plug in via S-005 and S-006.
+  - id: S-005
+    title: Email-service client, confirmation mapping and email log
+    milestone: M1
+    parent: foundation
+    delivers: []
+    design: [consumers/email-service, EX-EMAIL-1]
+    depends_on: [S-003, S-004]
+    size: {files: 9, diff_lines: 400}
+    notes: >
+      integrations/email_service.py (httpx P3 send through the outbox, API key from the secret
+      store) and the to_confirmation_email mapping EX-EMAIL-1 with the .ics attachment, plus the
+      email_log write on send (Sent/Failed, attempts, trace_id) and the inbound delivery/bounce
+      webhook (P4) that verifies the signature and records the original trace_id. The reminder and
+      daily-update templates are added in S-017 and S-018; retry policy per email kind is set
+      where those use cases enqueue.
+  - id: S-006
+    title: Google Calendar client and event mapping
+    milestone: M1
+    parent: foundation
+    delivers: []
+    design: [consumers/google-calendar, EX-GCAL-1]
+    depends_on: [S-003, S-004]
+    size: {files: 9, diff_lines: 460}
+    notes: >
+      integrations/google_calendar.py (httpx): event creation via the outbox with the idempotency
+      key the appointment reference, the freebusy query for busy intervals, and the OAuth token
+      exchange helpers, plus the to_google_event mapping EX-GCAL-1 with the portalRef extended
+      property. The synchronous 3-second free/busy re-check with the 5-minute cache is exercised
+      by S-010; the OAuth connect flow (S-014), the 5-minute polls (S-015, S-016) and the event
+      sync status (S-011) build on this client.
+  - id: S-007
+    title: Owner authentication and create-owner command (O1 login)
+    milestone: M1
+    parent: foundation
+    delivers: [UC-004.AC1, UC-004.AC5]
+    design: [NFR-8, EX-WEB-13, EX-WEB-14, EX-WEB-15]
+    depends_on: [S-002, S-003]
+    size: {files: 12, diff_lines: 480}
+    notes: >
+      Owner login backend (password + TOTP, 5-attempt 15-minute lockout, 8-hour session, Argon2
+      hash from S-003) and the O1 login screen with EX-WEB-13/14/15, plus the one-off create-owner
+      command that shows the authenticator QR code once and refuses a second account or a short
+      password. Serves UC-004.AC1 and UC-004.AC5; the settings screens and Google connect come
+      later (S-013, S-014).
+  - id: S-008
+    title: Slot list — computation, busy-time filter and P1 screen
+    milestone: M2
+    parent: UC-001
+    delivers: [UC-001.AC1, UC-001.AC4, UC-001.AC10, UC-001.AC11, UC-001.AC13]
+    design: [EX-WEB-1, EX-WEB-5, INV-2]
+    depends_on: [S-002, S-003, S-006]
+    size: {files: 11, diff_lines: 490}
+    notes: >
+      The slot service computes the slot grid from the business time zone and slot length
+      (settings from S-003), starting on the hour and half hour, within the 2-hour/30-day window
+      (INV-2), and filters out slots overlapping Google busy intervals read through the client
+      (S-006); the local-to-UTC conversion here is the one DST-aware conversion every later
+      surface reuses (UC-001.AC13). Builds the P1 screen with EX-WEB-1 and the empty state
+      EX-WEB-5. The synchronous re-check at confirm and the 5-minute poll are S-010 and S-015.
+  - id: S-009
+    title: Booking details form (P2) and field validation
+    milestone: M2
+    parent: UC-001
+    delivers: [UC-001.AC6]
+    design: [EX-WEB-6, EX-WEB-7]
+    depends_on: [S-002, S-008]
+    size: {files: 7, diff_lines: 340}
+    notes: >
+      The P2 "Your details" screen per the wireframe: name/email (required), phone and note
+      (optional, 500 max), the reminder options with default 15 minutes, and the shared field-error
+      view EX-WEB-6 with EX-WEB-7's form view model and aria-describedby. Validates length/format
+      on the client and maps BFF field errors; nothing is saved. The privacy-notice link is added
+      with P5 in S-022; position/slot state carries in browser memory to P3 (S-010).
+  - id: S-010
+    title: Book an appointment — P3 review, booking command, confirmation email, P4 booked
+    milestone: M2
+    parent: UC-001
+    delivers: [UC-001.AC2, UC-001.AC5, UC-001.AC7, UC-001.AC9, UC-001.AC14]
+    design: [INV-1, INV-3, EX-WEB-2, EX-WEB-3, EX-WEB-8, EX-WEB-9]
+    depends_on: [S-002, S-003, S-004, S-005, S-006, S-008, S-009]
+    size: {files: 14, diff_lines: 495}
+    notes: >
+      The booking command service: re-check the slot is still free (portal INV-1 and Google
+      free/busy with the 3-second timeout falling back to the cached interval, UC-001.AC9), save
+      the appointment as Booked with a unique reference, enforce the 2-upcoming-per-email limit
+      (INV-3), and enqueue the confirmation email and Google event outbox rows after commit. Builds
+      the P3 review screen (renders the invisible CAPTCHA and sends captchaToken) with EX-WEB-3,
+      the slot-taken EX-WEB-8 and limit EX-WEB-9 states, and the P4 confirmation screen EX-WEB-2.
+      The confirmation email retry/log (UC-001.AC14) and the two-customers-one-slot outcome
+      (UC-001.AC5) are tested here; the Google event status and retries are S-011, and the
+      anti-abuse checks S-012.
+  - id: S-011
+    title: Google Calendar event sync — send, retries and alerts
+    milestone: M2
+    parent: UC-001
+    delivers: [UC-001.AC3, UC-001.AC8]
+    design: [consumers/google-calendar]
+    depends_on: [S-004, S-005, S-006, S-010]
+    size: {files: 9, diff_lines: 460}
+    notes: >
+      The sync handler for the booking's Google event outbox row: on success set google_event_id
+      and google_sync_status Synced; on failure keep Pending and retry at 1, 2, 4 ... minutes
+      capped at 30 for up to 24 hours, then Failed, sending the owner an alert email after 1 hour
+      and again at final failure (UC-001.AC3, UC-001.AC8). Uses the outbox retry job (S-004) and
+      the client (S-006); exactly one event is created across retries because the idempotency key
+      is the reference. The reconnect/revocation alert is S-014.
+  - id: S-012
+    title: Anti-abuse — IP rate limit and CAPTCHA verification
+    milestone: M2
+    parent: UC-001
+    delivers: [UC-001.AC12]
+    design: [NFR-9, EX-WEB-10, EX-WEB-11]
+    depends_on: [S-010]
+    size: {files: 7, diff_lines: 360}
+    notes: >
+      The BFF-side anti-abuse checks on Confirm: at most 10 booking attempts per IP per hour (an
+      in-memory sliding window, consistent with the single-process assumption) and the CAPTCHA
+      token verify against Cloudflare Turnstile before the request is mapped, per consumers/web-ui.
+      Builds the P3 rate-limited (EX-WEB-10) and CAPTCHA-failed (EX-WEB-11) error views and the
+      NFR-9 tests; the token is rendered and sent by P3 in S-010, never reaching the booking
+      command.
+  - id: S-013
+    title: Owner settings — slot length, time zone and business details (O2)
+    milestone: M3
+    parent: UC-004
+    delivers: [UC-004.AC3, UC-004.AC4]
+    design: [EX-WEB-16, EX-WEB-17]
+    depends_on: [S-002, S-003, S-007]
+    size: {files: 11, diff_lines: 470}
+    notes: >
+      The settings service and the O2 Settings screen: slot length (15/30/45/60), business time
+      zone (a select until first saved, then read-only), business phone/address and the owner
+      notification email, with each save written to the audit log. Builds the to_settings_view
+      EX-WEB-16 (including the reconnect banner and flagged count, read from the GoogleConnection
+      and appointments tables) and the to_settings_command EX-WEB-17, and reuses EX-WEB-6 field
+      errors. The Google connect/revocation logic is S-014 and the flagged list is S-015.
+  - id: S-014
+    title: Google Calendar connection — OAuth connect, reconnect and revocation alert
+    milestone: M3
+    parent: UC-004
+    delivers: [UC-004.AC2]
+    design: [consumers/google-calendar]
+    depends_on: [S-003, S-005, S-006, S-007, S-013]
+    size: {files: 9, diff_lines: 430}
+    notes: >
+      The OAuth 2.0 connect flow behind the O2 "Connect/Reconnect" action: redirect to Google's
+      consent screen, the callback, storing the encrypted refresh token and chosen calendar
+      (primary), reading calendar.freebusy and calendar.events. Detects a revoked or expired
+      grant on the next call, sets connection_status, sends the owner alert email and shows the
+      reconnect banner (already rendered by EX-WEB-16), and after reconnecting re-enqueues Pending
+      events. The polls that use the token are S-015 and S-016.
+  - id: S-015
+    title: Busy-time poll and flagging of affected appointments
+    milestone: M3
+    parent: UC-005
+    delivers: [UC-005.AC5]
+    design: [EX-WEB-4, consumers/google-calendar]
+    depends_on: [S-002, S-003, S-006, S-008, S-013, S-014]
+    size: {files: 9, diff_lines: 420}
+    notes: >
+      The 5-minute busy-time read job: refresh the cached busy intervals for the next 30 days, and
+      compare each Booked appointment's time against them, excluding its own event (by
+      google_event_id) so a new overlapping busy interval flags it while it stays Booked — no
+      auto-cancel, no email (C-4). Builds the flagged list on O2 with the to_flagged_appointments_view
+      EX-WEB-4; the slot filtering that consumes the same cache is S-008, and deletion/move
+      detection is S-016.
+  - id: S-016
+    title: Detect cancelled and moved appointments
+    milestone: M3
+    parent: UC-006
+    delivers: [UC-006.AC1]
+    design: [consumers/google-calendar]
+    depends_on: [S-003, S-006, S-011, S-014]
+    size: {files: 7, diff_lines: 380}
+    notes: >
+      The 5-minute event-status poll: read each Synced appointment's event by its stored
+      google_event_id, mark a deleted event Cancelled (freeing the slot) and treat a moved event as
+      cancellation plus busy time, within the 15-minute window. Depends on event ids from S-011 and
+      the connection from S-014; the reminder job later honours the Cancelled status (S-017).
+  - id: S-017
+    title: Reminder job — send one reminder at the chosen time
+    milestone: M4
+    parent: UC-002
+    delivers: [UC-002.AC1, UC-002.AC2, UC-002.AC3, UC-002.AC4, UC-002.AC5]
+    design: [consumers/email-service]
+    depends_on: [S-003, S-005, S-016]
+    size: {files: 9, diff_lines: 460}
+    notes: >
+      The one-minute reminder scheduler: find Booked appointments whose reminder_due_time has
+      arrived and reminder_status is still Pending, claim one atomically, send the reminder email
+      (date, time, business address and phone) and mark it Sent; skip one already past at booking
+      (Skipped), retry every 2 minutes until the appointment start then Failed, and never double
+      send. Uses the email client (S-005) and the reminder template built here; the Cancelled
+      guard is the status set by S-016.
+  - id: S-018
+    title: Daily booking update job
+    milestone: M4
+    parent: UC-003
+    delivers: [UC-003.AC1, UC-003.AC2, UC-003.AC3]
+    design: [consumers/email-service]
+    depends_on: [S-003, S-005]
+    size: {files: 8, diff_lines: 420}
+    notes: >
+      The 07:00-local daily job: count appointments created through the portal during the previous
+      calendar day (local time, cancelled counted separately), the 7-day average and the number
+      scheduled for today, and email the summary to the owner's notification address, still
+      sending 0 on an empty day. Retries 3 times within 1 hour then Failed, and alerts the
+      operator about a missed update (the alert rule itself is S-019). The counting and local-day
+      boundary are tested here.
+  - id: S-019
+    title: Monitoring, alerting and backups
+    milestone: M4
+    parent: foundation
+    delivers: []
+    design: [NFR-1, NFR-5, NFR-7]
+    depends_on: [S-001]
+    size: {files: 6, diff_lines: 300}
+    notes: >
+      Operational configuration and checks for the managed platform: the 1-minute uptime probe
+      against the S-001 health endpoint, alert rules for error rate above 5% over 5 minutes,
+      outbox rows older than 1 hour and a missed daily update, and the daily backup with
+      point-in-time recovery kept 30 days plus the restore drill (NFR-1, NFR-5, NFR-7). The alert
+      destination is the owner's notification email; the missed-daily-update signal is produced by
+      S-018.
+  - id: S-020
+    title: Load test and response-time verification
+    milestone: M4
+    parent: foundation
+    delivers: []
+    design: [NFR-2, NFR-3, testing.md]
+    depends_on: [S-010, S-018]
+    size: {files: 5, diff_lines: 260}
+    notes: >
+      The pre-go-live staging load test from testing.md and R-TEST-2: 100 concurrent visitors and
+      200 bookings per day without slowing, and the 95th-percentile response times in NFR-2 (slot
+      list under 1.5 s, Confirm under 2 s including the free/busy re-check). Runs against the full
+      system after booking (S-010) and the daily update (S-018) exist; it produces the numbers the
+      go-live gate checks.
+  - id: S-021
+    title: Retention and anonymisation jobs
+    milestone: M4
+    parent: foundation
+    delivers: []
+    design: [ADR-002]
+    depends_on: [S-003]
+    size: {files: 5, diff_lines: 280}
+    notes: >
+      The scheduled retention jobs from ADR-002 and persistence.yaml: anonymise appointments 12
+      months after the appointment date (name, email, phone, note), delete email_log rows after 90
+      days and audit_log rows after 12 months. The anonymisation routine is shared with the
+      privacy delete in UC-007 (S-023), which must not drift from it.
+  - id: S-022
+    title: Privacy notice (P5) and the booking-form link
+    milestone: M5
+    parent: UC-007
+    delivers: [UC-007.AC1]
+    design: [EX-WEB-12]
+    depends_on: [S-002, S-003, S-009]
+    size: {files: 5, diff_lines: 220}
+    notes: >
+      The public P5 privacy-notice page with EX-WEB-12's contact and retention content (data used
+      only to deliver the appointment, never for marketing, anonymised after 12 months, how to ask
+      for access or deletion) and the "Privacy notice" link on P2 from S-009. The final wording
+      and the name of the national law are placeholders to be confirmed by the business before
+      launch; the settings phone/address come from S-003.
+  - id: S-023
+    title: Privacy requests — search, export and delete (O3)
+    milestone: M5
+    parent: UC-007
+    delivers: [UC-007.AC2, UC-007.AC3, UC-007.AC4, UC-007.AC5]
+    design: [EX-WEB-18, EX-WEB-19, EX-WEB-20]
+    depends_on: [S-002, S-003, S-007, S-021]
+    size: {files: 11, diff_lines: 480}
+    notes: >
+      The owner-only O3 privacy-requests screen and service: search by email (case-insensitive)
+      listing only that customer's appointments with EX-WEB-18, download them as CSV with
+      EX-WEB-19, and delete with confirmation (EX-WEB-20) — anonymising each appointment's name,
+      email, phone and note with the S-021 routine and deleting the email-log rows, refused while
+      an upcoming Booked appointment remains. Every action is audited with owner, time, action and
+      appointment count, never the customer's email (UC-007.AC5).
