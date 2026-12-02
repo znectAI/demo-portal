@@ -1,4 +1,4 @@
-> Source: znectAI standards v2, decisions/P-ADR-007-observability-trace-id.md. Do not edit here:
+> Source: znectAI standards v3, decisions/P-ADR-007-observability-trace-id.md. Do not edit here:
 > amend it with a project ADR, or change the standard.
 
 # P-ADR-007 Observability: one trace id from the screen to the database and every integration

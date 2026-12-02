@@ -1,4 +1,4 @@
-> Source: znectAI standards v1, decisions/P-ADR-005-default-stack.md. Do not edit here:
+> Source: znectAI standards v3, decisions/P-ADR-005-default-stack.md. Do not edit here:
 > amend it with a project ADR, or change the standard.
 
 # P-ADR-005 Default stack: FastAPI, Postgres, React
@@ -16,7 +16,9 @@ through its own ADR when the platform supports it.
 - Web UI (when the project has one): React, TypeScript (strict), Vite; eslint, tsc, Vitest
   and Testing Library. Built to static files the backend serves; the Vite dev server proxies
   the BFF in development.
-- Pattern catalogue: [patterns/python-fastapi.md](../patterns/python-fastapi.md).
+- Pattern catalogue: the generic patterns in [patterns/](../patterns/) with this stack's
+  bindings in [bindings/python-fastapi/](../bindings/python-fastapi/), indexed by
+  [library.yaml](../library.yaml).
 - Any other dependency needs the product owner's approval (constitution).
 
 ## Consequences

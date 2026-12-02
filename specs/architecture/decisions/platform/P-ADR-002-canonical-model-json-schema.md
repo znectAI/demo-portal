@@ -1,4 +1,4 @@
-> Source: znectAI standards v1, decisions/P-ADR-002-canonical-model-json-schema.md. Do not edit here:
+> Source: znectAI standards v3, decisions/P-ADR-002-canonical-model-json-schema.md. Do not edit here:
 > amend it with a project ADR, or change the standard.
 
 # P-ADR-002 Canonical model as JSON Schema in YAML; money in minor units

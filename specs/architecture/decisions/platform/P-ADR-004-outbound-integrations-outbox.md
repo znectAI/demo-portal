@@ -1,4 +1,4 @@
-> Source: znectAI standards v1, decisions/P-ADR-004-outbound-integrations-outbox.md. Do not edit here:
+> Source: znectAI standards v3, decisions/P-ADR-004-outbound-integrations-outbox.md. Do not edit here:
 > amend it with a project ADR, or change the standard.
 
 # P-ADR-004 Outbound integrations go through an outbox, outside the domain transaction

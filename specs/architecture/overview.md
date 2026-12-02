@@ -21,6 +21,11 @@ update emails.
   logs; every error the user sees carries a reference (adopted in CR-2).
 - **P-ADR-008** — the screens are designed in `screens.md` and reviewed by the owner (adopted
   in CR-2).
+- **P-ADR-009** — authentication defaults: server-side sessions, Argon2id, TOTP for the owner
+  (adopted with standards v3; R-SEC-4 sets the same numbers).
+
+The standards followed, with the reason for each, are in `standards.yaml`; each pattern's
+project-specific part is its "in this project" block in `patterns.md`.
 
 Project decisions the platform leaves open, and the security/compliance decisions that are not an
 integration's auth, are recorded as ADRs: **ADR-001** (data classification and protection),
