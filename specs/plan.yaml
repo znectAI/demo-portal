@@ -99,13 +99,16 @@ stories:
     parent: foundation
     delivers: []
     design: [consumers/email-service, EX-EMAIL-1]
-    depends_on: [S-002]
-    size: {files: 4, diff_lines: 350}
+    depends_on: [S-002, S-003]
+    size: {files: 4, diff_lines: 380}
     notes: >
       app/integrations/email_service.py (httpx send) and app/mapping/email_service.py with
       to_confirmation_email (EX-EMAIL-1), the English HTML/plain-text templates and the .ics
       attachment. The delivery/bounce webhook endpoint and its signature check land here too
-      (P4); reminder, daily-update and alert templates are left to S-016, S-017 and S-013.
+      (P4) and write delivery/bounce status to the email_log table and repository from S-003.
+      The owner-alert email (mapping and English template, type 'alert') is built here too, so
+      the failure alerts in S-012, S-013 and S-017 can send it; the reminder and daily-update
+      templates are left to S-016 and S-017.
 
   - id: S-007
     title: Owner authentication (password + TOTP, lockout, session)
@@ -186,13 +189,14 @@ stories:
     parent: UC-001
     delivers: [UC-001.AC3, UC-001.AC8]
     design: []
-    depends_on: [S-005, S-004, S-010]
+    depends_on: [S-005, S-004, S-010, S-006]
     size: {files: 3, diff_lines: 380}
     notes: >
       The outbox dispatcher creates one event per booking (EX-GCAL-1, idempotency key = the
       reference) and stores the event id, moving google_sync_status Pending -> Synced, or
       retrying with 1..30-minute backoff and becoming Failed after 24 hours (AC8). The owner is
-      alerted by email after 1 hour of failures and again on final failure.
+      alerted by email after 1 hour of failures and again on final failure, sent through the
+      alert email built in S-006.
 
   - id: S-013
     title: Google Calendar connect, reconnect and revoked handling
