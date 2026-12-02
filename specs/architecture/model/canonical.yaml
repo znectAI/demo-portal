@@ -132,6 +132,9 @@ $defs:
       attempts:
         type: integer
         description: Number of send attempts so far (R-DATA-3, R-INT-14).
+      trace_id:
+        type: [string, "null"]
+        description: Trace id of the request or job that queued the email (P-ADR-007, CR-2).
 
   Settings:
     type: object
@@ -239,6 +242,9 @@ $defs:
       detail:
         type: [string, "null"]
         description: What changed and the old/new values, for a settings change.
+      trace_id:
+        type: [string, "null"]
+        description: Trace id of the request that did it (P-ADR-007, CR-2).
 
 x-invariants:
   - id: INV-1
