@@ -716,19 +716,20 @@ output:
   notice: "Deleted the personal details on 3 appointments and 4 sent-email records for customer@example.com."
 ```
 
-## Assumptions and open questions (CR-2)
+## Decisions and assumptions (CR-2)
 
-- **Assumption — time zone "set once" (R-RULE-9):** the time zone is a select until the settings
+The first three, and the deletion rule in UC-007, were accepted by Ravi on 2026-12-02.
+
+- **Decided — time zone "set once" (R-RULE-9):** the time zone is a select until the settings
   are first saved, then read-only (EX-WEB-16 `timeZoneLocked`). Changing it later is a support
   task, because stored local-time meanings (the daily update, reminders) would shift.
-- **Open question — choosing the calendar (UC-004 step 2):** the Google scopes in R-INT-5
+- **Decided — choosing the calendar (UC-004 step 2):** the Google scopes in R-INT-5
   (`calendar.events`, `calendar.freebusy`) do not allow listing the owner's calendars, so the
-  portal can't offer a picker. Until that is decided the portal writes to `primary`, and O2 shows
-  the calendar it uses. A picker needs the extra `calendar.calendarlist.readonly` scope, which is
-  a requirements change.
-- **Open question — clearing flagged appointments:** UC-005.AC5 lists them and the model never
-  clears `flagged`, so the list only grows. O2 shows upcoming flagged appointments only; whether
-  the owner can mark one as handled is not decided.
+  portal can't offer a picker. The portal writes to `primary`, and O2 shows the calendar it uses.
+  A picker needs the extra `calendar.calendarlist.readonly` scope: a later requirements change.
+- **Decided — clearing flagged appointments:** UC-005.AC5 lists them and the model never
+  clears `flagged`, so the list only grows. O2 shows upcoming flagged appointments only; a
+  "mark as handled" action is not in scope.
 - **Assumption — privacy notice wording:** P5's structure is fixed here; its final wording, and
   the name of the national law (R-SEC-2), come from the business before launch.
 - **Assumption — visual style:** none is specified; the web-app story picks one accessible

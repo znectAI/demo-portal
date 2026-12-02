@@ -58,6 +58,6 @@ A request is answered within 30 days (R-SEC-2). The page is for the owner only a
 
 ## Assumptions
 
-- **Assumption (Claude Code, CR-2) — what deletion removes:** the appointment rows are anonymised, not deleted, so the daily-update counts stay right; the email-log rows to that address are deleted. The events already in the owner's Google Calendar are the owner's own record and are not changed by the portal; the owner deletes them by hand if the law requires it.
+- **Assumption (Claude Code, CR-2; accepted by Ravi 2026-12-02) — what deletion removes:** the appointment rows are anonymised, not deleted, so the daily-update counts stay right; the email-log rows to that address are deleted. The events already in the owner's Google Calendar are the owner's own record and are not changed by the portal; the owner deletes them by hand if the law requires it.
 - **Assumption (Claude Code, CR-2) — the audit trail:** R-SEC-6 names logins and settings changes; privacy actions are added so a deletion of customer data is attributable. The customer's email is not written to the audit log, so the trail does not keep what was deleted.
 - **Assumption (Claude Code, CR-2) — the notice text:** the privacy notice is a fixed page in the portal; its wording, and the name of the national law, come from the business before launch (R-SEC-2 says the law is still to be named).
