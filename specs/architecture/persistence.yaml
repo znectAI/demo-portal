@@ -1,7 +1,8 @@
 # Persistence — mapping of the canonical model to Postgres 16 (P-ADR-005).
 # One table per stored entity. Times are timestamptz and stored in UTC (R-SRC-6).
 # Money does not appear (R-DATA-5). Derived fields (reminder_due_time) are never stored.
-# The outbox (P-ADR-004) is platform infrastructure, not a canonical entity.
+# The outbox (P-ADR-004) is platform infrastructure, not a canonical entity. Its rows carry
+# trace_id (P-ADR-007, CR-2).
 
 tables:
   appointments:
@@ -39,6 +40,7 @@ tables:
       sent_time: { field: sent_time, type: timestamptz }
       status: { field: status, type: text }
       attempts: { field: attempts, type: integer }
+      trace_id: { field: trace_id, type: text }
     retention: deleted after 90 days (R-SRC-3)
 
   settings:
@@ -81,6 +83,7 @@ tables:
       actor_email: { field: actor_email, type: text }
       event_type: { field: event_type, type: text }
       detail: { field: detail, type: text }
+      trace_id: { field: trace_id, type: text }
     retention: kept 12 months (R-SEC-6)
 
 # Every non-derived field of every entity above is stored. The only derived field is

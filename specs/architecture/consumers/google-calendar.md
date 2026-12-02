@@ -63,6 +63,12 @@ Access covers one calendar the owner chooses in settings (default his primary). 
 only events it created (identified by `portalRef`) and reads only free/busy from the owner's
 other events, never their titles or contents (R-INT-6, R-SEC-1).
 
+## Observability (CR-2)
+
+Each call logs under the current trace id (P-ADR-007): an event creation under its outbox row's
+trace, the busy-time poll and deletion detection under their job run's trace. Google takes no
+correlation header, so the link is our log line with the request, status and time.
+
 ## Failure
 
 Event creation is retried with exponential backoff of 1, 2, 4,

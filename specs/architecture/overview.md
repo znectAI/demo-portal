@@ -17,6 +17,10 @@ update emails.
 - **P-ADR-004** — outbound integrations go through an outbox, outside the domain transaction.
 - **P-ADR-005** — the default stack: Python 3.12 / FastAPI, Postgres 16, React + TypeScript.
 - **P-ADR-006** — layer boundaries: mapping at each interface, errors per layer.
+- **P-ADR-007** — one trace id from the screen to the database and every integration; JSON
+  logs; every error the user sees carries a reference (adopted in CR-2).
+- **P-ADR-008** — the screens are designed in `screens.md` and reviewed by the owner (adopted
+  in CR-2).
 
 Project decisions the platform leaves open, and the security/compliance decisions that are not an
 integration's auth, are recorded as ADRs: **ADR-001** (data classification and protection),
@@ -86,6 +90,31 @@ filtering — both are reads for availability, not side-effecting sends.
 | NFR-7 | Monitoring and alerting | uptime checked every 1 min; alert on error rate above 5% over 5 min, outbox jobs older than 1 h, or a missed daily update | alert rules in the ops dashboard | R-NFR-7 |
 | NFR-8 | Owner authentication | password 12+ characters plus a TOTP one-time code; 15-minute lockout after 5 failed attempts; 8-hour session | automated tests (R-TEST-2) and staging E2E | R-SEC-4 |
 | NFR-9 | Anti-abuse on the public portal | at most 10 booking attempts per IP per hour; CAPTCHA on Confirm; at most 2 upcoming appointments per email | automated tests (R-TEST-2) and staging E2E | R-SEC-5 |
+| NFR-10 | Traceable requests (CR-2, P-ADR-007) | 100% of requests, outbox sends, webhook events and job runs log JSON lines with their trace id; every error other than a field message shows the 8-character reference | automated tests in the skeleton and outbox stories, and a staging check that one booking's trace id finds its request, outbox send and email | R-SEC-6, R-NFR-7 |
+
+## Observability
+
+Added by CR-2 (P-ADR-007). One trace id follows each request; one search by it shows the whole
+path, including outbox sends that happen later.
+
+| Interface | How the trace id travels |
+|---|---|
+| web UI → api (`consumers/web-ui`) | the BFF client sends `traceparent` on every `/ui/api` call; the api returns it, and every error view model carries `reference` (the first 8 characters), shown with the message (EX-WEB-8..11, 14, 21) |
+| api → service → repository | a context variable; never a function argument |
+| database | `email_log.trace_id`, `audit_log.trace_id` and the outbox row's `trace_id` are filled from it at insert |
+| outbox → Google Calendar (`consumers/google-calendar`) | the outbox row's `trace_id` is restored before each send and retry; the request, its status and time are logged under it (Google takes no correlation header) |
+| outbox → email service (`consumers/email-service`) | restored the same way, and sent with the message as metadata `trace_id`, so the delivery/bounce webhook carries it back |
+| email service → api (webhook) | a new trace per event; the log line and the `email_log` update record the original `trace_id` from the event's metadata |
+| jobs (busy-time poll, reminders, daily update, retention, outbox retry) | each run starts its own trace; each item it handles logs under the run's trace, or the outbox row's |
+
+**Logs.** One JSON object per line: `time`, `level`, `trace_id`, `layer`, `event`, `message`, plus
+`route`, `status` and `ms` for requests and `job` for jobs. Customer email and phone are masked
+and notes are never logged (ADR-002); logs are kept 30 days (R-SEC-6).
+
+**Errors.** P-ADR-006 per layer; the api's unexpected errors are a 500 problem+json with only
+`traceId`, shown to the user as EX-WEB-21. Field messages (EX-WEB-6) carry no reference.
+
+**Alerts.** NFR-7's rules; each alert email names the trace ids of the failures it counts.
 
 ## Assumptions
 

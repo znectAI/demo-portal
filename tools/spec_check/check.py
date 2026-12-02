@@ -988,6 +988,124 @@ def _req_order(rid: str) -> tuple[str, int]:
     return kind, int(n) if n.isdigit() else 0
 
 
+# ---------------------------------------------------------------- screens and observability (A4b)
+
+SCREENS = "specs/architecture/screens.md"
+SCREEN_ROW = re.compile(r"^\|\s*\*\*([A-Z]\d+)\b[^*|]*\*\*\s*\|(.*)$")
+EX_REF = re.compile(r"\bEX-[A-Z]+-\d+\b")
+
+
+def follows(root: Path, padr: str) -> bool:
+    """The project follows a platform decision when it holds a copy of it (standards/README.md)."""
+    return any((root / ARCH / "decisions/platform").glob(f"{padr}-*.md"))
+
+
+def _sections(text: str) -> dict[str, str]:
+    """{heading (lower case): body} for each '## ' section."""
+    out: dict[str, str] = {}
+    for m in re.finditer(r"^## (.+?)\s*$(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL):
+        out[m.group(1).strip().lower()] = m.group(2)
+    return out
+
+
+def _section(text: str, name: str) -> str | None:
+    """The body of the first '## ' section whose heading starts with `name` (lower case)."""
+    return next((body for head, body in _sections(text).items() if head.startswith(name)), None)
+
+
+def check_screens(
+    root: Path, examples: dict[str, list[str]], live_criteria: set[str], retired: set[str],
+    report: Report,
+) -> None:
+    """specs/architecture/screens.md (P-ADR-008): every screen of the web UI, the criteria it
+    serves and the web consumer's examples that fix what it shows; navigation; wireframes.
+
+    Required when the project follows P-ADR-008 and has a web consumer (examples EX-WEB-n).
+    Every screen names live criteria and existing examples, appears in the navigation diagram and
+    has a wireframe; every example of a web consumer is on at least one screen, so the plan, which
+    builds every example, builds every screen state."""
+    path = root / SCREENS
+    defined = {i for ids in examples.values() for i in ids}
+    web = {stem for stem, ids in examples.items() if any(i.startswith("EX-WEB-") for i in ids)}
+    if not path.exists():
+        if web and follows(root, "P-ADR-008"):
+            report.error(f"{SCREENS} is missing: P-ADR-008 needs the screens of the web UI "
+                         f"({', '.join(f'consumers/{s}' for s in sorted(web))})")
+        return
+    text = path.read_text()
+    table = _section(text, "screens")
+    nav = _section(text, "navigation")
+    frames = _section(text, "wireframes")
+    for name, body in (("Screens", table), ("Navigation", nav), ("Wireframes", frames)):
+        if body is None:
+            report.error(f"{SCREENS}: no '## {name}' section")
+    screens: dict[str, tuple[set[str], set[str]]] = {}
+    for line in (table or "").splitlines():
+        m = SCREEN_ROW.match(line.strip())
+        if not m:
+            continue
+        sid, rest = m.group(1), m.group(2)
+        if sid in screens:
+            report.error(f"{SCREENS}: screen {sid} is listed twice")
+        cells = [c.strip() for c in rest.strip().strip("|").split("|")]
+        serves = cells[2] if len(cells) > 2 else ""
+        views = cells[3] if len(cells) > 3 else ""
+        screens[sid] = (set(AC_REF.findall(serves)), set(EX_REF.findall(views)))
+    if table is not None and not screens:
+        report.error(f"{SCREENS}: the Screens table lists no screens (rows start '| **P1 Name** |')")
+    shown: set[str] = set()
+    for sid, (acs, exs) in sorted(screens.items()):
+        for ac in sorted(acs):
+            if ac not in live_criteria:
+                report.error(f"{SCREENS}: {sid} serves {ac}, which isn't a live criterion")
+        if not exs:
+            report.error(f"{SCREENS}: {sid} names no view-model example (EX-WEB-n) for what it shows")
+        for ex in sorted(exs):
+            if ex in retired:
+                report.error(f"{SCREENS}: {sid} shows {ex}, which is retired")
+            elif ex not in defined:
+                report.error(f"{SCREENS}: {sid} shows {ex}, which no consumer spec defines")
+        shown |= exs
+        if nav is not None and not re.search(rf"\b{sid}\b", nav):
+            report.error(f"{SCREENS}: {sid} isn't in the navigation diagram")
+        if frames is not None and not re.search(rf"\*\*{sid}\b", frames):
+            report.error(f"{SCREENS}: {sid} has no wireframe (a block headed **{sid} ...**)")
+    if nav is not None and "```mermaid" not in nav:
+        report.error(f"{SCREENS}: the navigation is a Mermaid flowchart (```mermaid)")
+    web |= {stem for stem, ids in examples.items() if set(ids) & shown}
+    for stem in sorted(web):
+        missing = [i for i in examples[stem] if i not in shown and i not in retired]
+        if missing:
+            report.error(f"{SCREENS}: no screen shows {', '.join(missing)} (consumers/{stem}); "
+                         "every web view model belongs to a screen state")
+    report.notes.append(f"screens: {len(screens)} screens, {len(shown)} view models")
+
+
+def check_observability(root: Path, report: Report) -> None:
+    """The overview's '## Observability' section (P-ADR-007): how the trace id crosses each of the
+    project's interfaces, naming every consumer spec."""
+    overview = root / ARCH / "overview.md"
+    if not follows(root, "P-ADR-007") or not overview.exists():
+        return
+    body = _section(overview.read_text(), "observability")
+    if body is None:
+        report.error(f"{ARCH}/overview.md: no '## Observability' section (P-ADR-007: how the trace id "
+                     "crosses each interface, the log fields, the error reference, the alerts)")
+        return
+    if "trace" not in body.lower():
+        report.error(f"{ARCH}/overview.md: the Observability section doesn't say how the trace id travels")
+    rows = re.findall(r"^\|\s*NFR-\d+\s*\|.*$", overview.read_text(), re.MULTILINE)
+    if not any("trace" in r.lower() and not RETIRED_MARK.search(r) for r in rows):
+        report.error(f"{ARCH}/overview.md: no NFR row for tracing (P-ADR-007): the plan builds every NFR "
+                     "row, so the trace id, log lines and error references need one")
+    for path in sorted((root / ARCH / "consumers").glob("*.md")):
+        if path.name == "README.md":
+            continue
+        if path.stem not in body:
+            report.error(f"{ARCH}/overview.md: the Observability section doesn't say how the trace "
+                         f"crosses consumers/{path.stem}")
+
+
 # ---------------------------------------------------------------- delivery plan (A5)
 
 PLAN = "specs/plan.yaml"
@@ -1180,6 +1298,10 @@ def run(root: Path, strict: bool = False, max_story_lines: int = DEFAULT_STORY_L
     if req_ids and has_use_cases and has_design:
         check_design_trace(root, req_ids, model, {i for ids in criteria.values() for i in ids}, report)
     retired = retired_design_ids(root, model) if has_design else set()
+    if has_design:
+        live = {i for ids in criteria.values() for i in ids} - retired_criteria(root)
+        check_screens(root, examples, live, retired, report)
+        check_observability(root, report)
     examples = {stem: [i for i in ids if i not in retired] for stem, ids in examples.items()}
     check_traceability(root, criteria, examples, known, strict, report)  # retired: reported below
     for did, files in sorted(test_citations(root).items()):

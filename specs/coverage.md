@@ -26,7 +26,7 @@
 | R-SCOPE-10 | out of scope | several staff, rooms or service types are out of scope |
 | R-SCOPE-11 | out of scope | two-way sync: calendar-created events are not imported as bookings |
 | R-ROLE-1 | UC-001, UC-002 | |
-| R-ROLE-2 | UC-003, UC-004, UC-005 | |
+| R-ROLE-2 | UC-003, UC-004, UC-005, UC-007 | |
 | R-USE-1 | UC-001 | |
 | R-USE-2 | UC-001 | |
 | R-USE-3 | UC-001 | |
@@ -99,7 +99,7 @@
 | R-NFR-6 | NFR-6 | |
 | R-NFR-7 | NFR-7 | |
 | R-SEC-1 | ADR-001 | |
-| R-SEC-2 | ADR-002 | |
+| R-SEC-2 | UC-007 | CR-2: the privacy notice and the owner's search, export and deletion by email are UC-007; ADR-002 keeps the decision |
 | R-SEC-3 | ADR-001 | |
 | R-SEC-4 | NFR-8 | |
 | R-SEC-5 | NFR-9 | |

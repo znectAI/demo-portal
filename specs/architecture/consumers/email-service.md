@@ -30,6 +30,12 @@ or basic auth (R-INT-12).
 A send-only key for one verified sender domain the business provides; recipients are customers and
 the owner's notification email (R-INT-13).
 
+## Observability (CR-2)
+
+Each send logs under the trace id stored on its outbox row (P-ADR-007) and sends it with the
+message as metadata `trace_id`; the delivery/bounce webhook reads it back and records it with the
+`email_log` update, so a bounce links to the booking that caused it.
+
 ## Failure
 
 Retries follow each use case: confirmation up to 24 hours, reminder every 2 minutes until the
