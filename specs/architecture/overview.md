@@ -90,6 +90,7 @@ filtering — both are reads for availability, not side-effecting sends.
 | NFR-7 | Monitoring and alerting | uptime checked every 1 min; alert on error rate above 5% over 5 min, outbox jobs older than 1 h, or a missed daily update | alert rules in the ops dashboard | R-NFR-7 |
 | NFR-8 | Owner authentication | password 12+ characters plus a TOTP one-time code; 15-minute lockout after 5 failed attempts; 8-hour session | automated tests (R-TEST-2) and staging E2E | R-SEC-4 |
 | NFR-9 | Anti-abuse on the public portal | at most 10 booking attempts per IP per hour; CAPTCHA on Confirm; at most 2 upcoming appointments per email | automated tests (R-TEST-2) and staging E2E | R-SEC-5 |
+| NFR-10 | Traceable requests (CR-2, P-ADR-007) | 100% of requests, outbox sends, webhook events and job runs log JSON lines with their trace id; every error other than a field message shows the 8-character reference | automated tests in the skeleton and outbox stories, and a staging check that one booking's trace id finds its request, outbox send and email | R-SEC-6, R-NFR-7 |
 
 ## Observability
 

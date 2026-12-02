@@ -1094,6 +1094,10 @@ def check_observability(root: Path, report: Report) -> None:
         return
     if "trace" not in body.lower():
         report.error(f"{ARCH}/overview.md: the Observability section doesn't say how the trace id travels")
+    rows = re.findall(r"^\|\s*NFR-\d+\s*\|.*$", overview.read_text(), re.MULTILINE)
+    if not any("trace" in r.lower() and not RETIRED_MARK.search(r) for r in rows):
+        report.error(f"{ARCH}/overview.md: no NFR row for tracing (P-ADR-007): the plan builds every NFR "
+                     "row, so the trace id, log lines and error references need one")
     for path in sorted((root / ARCH / "consumers").glob("*.md")):
         if path.name == "README.md":
             continue
