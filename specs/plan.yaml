@@ -196,7 +196,24 @@ stories:
       length (15/30/45/60), business phone and address, and the notification email — the
       Settings entity and settings table via S-027. A settings change is written to audit_log
       with the old/new values (ADR-002/R-SEC-6). The Google connect controls are left to
-      S-013.
+      S-033; the reconnect banner is S-013.
+
+  - id: S-033
+    title: Google Calendar connection — OAuth connect and calendar selection
+    milestone: M2
+    parent: UC-004
+    delivers: []
+    design: [ADR-001, consumers/google-calendar]
+    depends_on: [S-008, S-005, S-027]
+    size: {files: 4, diff_lines: 360}
+    notes: >
+      The initial OAuth 2.0 connect flow from the settings page (S-008): BFF redirect and
+      callback endpoints, the auth-code exchange for calendar.events and calendar.freebusy, and
+      the calendar picker (calendarList, default the primary calendar). It stores the chosen
+      calendar_id, the encrypted refresh token (ADR-001 Secret) and connection_status in
+      google_connection via S-027, and refreshes a short-lived access token in memory from that
+      refresh token so the busy poll (S-009) and every later Google call can authenticate. The
+      reconnect/revoked banner and resending Pending events are left to S-013.
 
   - id: S-009
     title: Busy-time read and cache
@@ -204,13 +221,15 @@ stories:
     parent: foundation
     delivers: []
     design: []
-    depends_on: [S-005, S-008]
+    depends_on: [S-005, S-033, S-027]
     size: {files: 2, diff_lines: 180}
     notes: >
       The 5-minute poll of the owner's busy times for the next 30 days (P1 read) into the
       in-memory 5-minute cache (R-SRC-4, overview assumption), using the freebusy client and
-      parse from S-005. Slots are filtered and grouped in S-029; the same cache is re-used by
-      the flagging job S-020 and the Confirm re-check S-030.
+      parse from S-005. It reads the calendar id and OAuth refresh token from google_connection
+      via S-027 (established by S-033) and authenticates with the access token S-033 refreshes.
+      Slots are filtered and grouped in S-029; the same cache is re-used by the flagging job
+      S-020 and the Confirm re-check S-030.
 
   - id: S-029
     title: Slot computation and slot list endpoint
@@ -218,13 +237,15 @@ stories:
     parent: UC-001
     delivers: [UC-001.AC1, UC-001.AC4, UC-001.AC10, UC-001.AC11]
     design: [EX-WEB-1, INV-2]
-    depends_on: [S-009, S-008, S-002]
+    depends_on: [S-009, S-008, S-002, S-027]
     size: {files: 4, diff_lines: 320}
     notes: >
       The slot computation (slot length, on the hour/half hour, the 2-hour/30-day window INV-2,
       busy-time filtering per R-RULE-3) over the cached busy data from S-009, and
       GET /ui/api/slots -> to_slot_list_view (EX-WEB-1) grouped by day in the business time
-      zone (S-008). The free/busy re-check at Confirm is S-030; the portal rendering is S-015.
+      zone (S-008). It loads the Booked appointments from the appointments table via S-027 and
+      excludes already-booked slots (R-RULE-3), so a just-booked slot disappears from the list
+      (AC5). The free/busy re-check at Confirm is S-030; the portal rendering is S-015.
 
   - id: S-010
     title: Booking command — validation and per-email limit
@@ -313,7 +334,8 @@ stories:
       rendering the BFF view models as given (EX-WEB-1/2/3), holding no time, money or status
       logic. It mounts the Cloudflare Turnstile widget on Confirm and submits its token with the
       booking form (verified server-side by S-014), and adds the responsive (>= 360 px) and WCAG
-      2.1 AA checks in CI (NFR-6). Settings and the flagged list are S-008/S-013/S-020.
+      2.1 AA checks in CI (NFR-6). Settings, the Google connection and the flagged list are
+      S-008/S-033/S-013/S-020.
 
   - id: S-014
     title: Anti-abuse — rate limit and CAPTCHA verification on Confirm
@@ -331,20 +353,20 @@ stories:
       and CAPTCHA messages without leaking other customers' details.
 
   - id: S-013
-    title: Google Calendar connect, reconnect and revoked handling
+    title: Google Calendar reconnect, revoked handling and pending-event resend
     milestone: M2
     parent: UC-004
     delivers: [UC-004.AC2]
     design: [ADR-001]
-    depends_on: [S-012, S-005, S-008, S-006, S-026, S-027]
-    size: {files: 4, diff_lines: 380}
+    depends_on: [S-012, S-033, S-005, S-008, S-006, S-026, S-027]
+    size: {files: 4, diff_lines: 320}
     notes: >
-      The OAuth 2.0 connect/reconnect flow from the settings page (scopes calendar.events and
-      calendar.freebusy), storing the refresh token encrypted (Secret, ADR-001) and the chosen
-      calendar id in google_connection via S-027. Revocation/expiry detection updates
-      connection_status, shows the "reconnect Google Calendar" banner on the S-026 settings
-      surface, alerts the owner, and — once reconnected — pending events are re-sent through the
-      outbox (AC2).
+      Revocation/expiry detection on the Google integration: when a call returns
+      invalid_grant/401, update google_connection.connection_status to revoked/expired via
+      S-027, show the "reconnect Google Calendar" banner on the S-008 settings surface and
+      alert the owner by email (S-006). Reconnecting re-runs the OAuth bootstrap from S-033 to
+      store a fresh refresh token, and once reconnected the Pending events are re-created through
+      the outbox (S-012). The initial connect itself is S-033, not this story.
 
   - id: S-016
     title: Reminder scheduler and reminder email
