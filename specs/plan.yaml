@@ -145,7 +145,7 @@ stories:
     title: Slot list — computation, busy-time filter and P1 screen
     milestone: M2
     parent: UC-001
-    delivers: [UC-001.AC1, UC-001.AC4, UC-001.AC10, UC-001.AC11, UC-001.AC13]
+    delivers: [UC-001.AC1, UC-001.AC4, UC-001.AC10, UC-001.AC11]
     design: [EX-WEB-1, EX-WEB-5, INV-2]
     depends_on: [S-002, S-003, S-006]
     size: {files: 11, diff_lines: 490}
@@ -153,9 +153,10 @@ stories:
       The slot service computes the slot grid from the business time zone and slot length
       (settings from S-003), starting on the hour and half hour, within the 2-hour/30-day window
       (INV-2), and filters out slots overlapping Google busy intervals read through the client
-      (S-006); the local-to-UTC conversion here is the one DST-aware conversion every later
-      surface reuses (UC-001.AC13). Builds the P1 screen with EX-WEB-1 and the empty state
-      EX-WEB-5. The synchronous re-check at confirm and the 5-minute poll are S-010 and S-015.
+      (S-006); the local-to-UTC conversion here is the one DST-aware conversion the booking and
+      every later surface reuse. Builds the P1 screen with EX-WEB-1 and the empty state EX-WEB-5.
+      The DST storage criterion (UC-001.AC13) is delivered by S-010; the synchronous re-check at
+      confirm and the 5-minute poll are S-010 and S-015.
   - id: S-009
     title: Booking details form (P2) and field validation
     milestone: M2
@@ -174,7 +175,7 @@ stories:
     title: Book an appointment — P3 review, booking command, confirmation email, P4 booked
     milestone: M2
     parent: UC-001
-    delivers: [UC-001.AC2, UC-001.AC5, UC-001.AC7, UC-001.AC9, UC-001.AC14]
+    delivers: [UC-001.AC2, UC-001.AC5, UC-001.AC7, UC-001.AC9, UC-001.AC13, UC-001.AC14]
     design: [INV-1, INV-3, EX-WEB-2, EX-WEB-3, EX-WEB-8, EX-WEB-9]
     depends_on: [S-002, S-003, S-004, S-005, S-006, S-008, S-009]
     size: {files: 14, diff_lines: 495}
@@ -185,9 +186,11 @@ stories:
       (INV-3), and enqueue the confirmation email and Google event outbox rows after commit. Builds
       the P3 review screen (renders the invisible CAPTCHA and sends captchaToken) with EX-WEB-3,
       the slot-taken EX-WEB-8 and limit EX-WEB-9 states, and the P4 confirmation screen EX-WEB-2.
-      The confirmation email retry/log (UC-001.AC14) and the two-customers-one-slot outcome
-      (UC-001.AC5) are tested here; the Google event status and retries are S-011, and the
-      anti-abuse checks S-012.
+      The confirmation email retry/log (UC-001.AC14), the two-customers-one-slot outcome
+      (UC-001.AC5) and the daylight-saving save (UC-001.AC13: stored in UTC with the correct
+      offset using the S-008 conversion, and the confirmation email shown at 10:00 local) are
+      tested here; the Google event and reminder halves of AC13 re-check the conversion in S-011
+      and S-017, the Google event status and retries are S-011, and the anti-abuse checks S-012.
   - id: S-011
     title: Google Calendar event sync — send, retries and alerts
     milestone: M2
@@ -239,15 +242,16 @@ stories:
     parent: UC-004
     delivers: [UC-004.AC2]
     design: [consumers/google-calendar]
-    depends_on: [S-003, S-005, S-006, S-007, S-013]
+    depends_on: [S-003, S-004, S-005, S-006, S-007, S-010, S-011, S-013]
     size: {files: 9, diff_lines: 430}
     notes: >
       The OAuth 2.0 connect flow behind the O2 "Connect/Reconnect" action: redirect to Google's
       consent screen, the callback, storing the encrypted refresh token and chosen calendar
       (primary), reading calendar.freebusy and calendar.events. Detects a revoked or expired
       grant on the next call, sets connection_status, sends the owner alert email and shows the
-      reconnect banner (already rendered by EX-WEB-16), and after reconnecting re-enqueues Pending
-      events. The polls that use the token are S-015 and S-016.
+      reconnect banner (already rendered by EX-WEB-16), and after reconnecting re-enqueues the
+      Pending Google-event outbox rows written by the booking (S-010) so the sync handler (S-011)
+      creates them through the outbox (S-004). The polls that use the token are S-015 and S-016.
   - id: S-015
     title: Busy-time poll and flagging of affected appointments
     milestone: M3
@@ -295,7 +299,7 @@ stories:
     title: Daily booking update job
     milestone: M4
     parent: UC-003
-    delivers: [UC-003.AC1, UC-003.AC2, UC-003.AC3]
+    delivers: [UC-003.AC1, UC-003.AC2]
     design: [consumers/email-service]
     depends_on: [S-003, S-005]
     size: {files: 8, diff_lines: 420}
@@ -303,14 +307,14 @@ stories:
       The 07:00-local daily job: count appointments created through the portal during the previous
       calendar day (local time, cancelled counted separately), the 7-day average and the number
       scheduled for today, and email the summary to the owner's notification address, still
-      sending 0 on an empty day. Retries 3 times within 1 hour then Failed, and alerts the
-      operator about a missed update (the alert rule itself is S-019). The counting and local-day
-      boundary are tested here.
+      sending 0 on an empty day. Retries 3 times within 1 hour then Failed, logged to email_log,
+      are built and tested here; the operator-alert tail of UC-003.AC3 is built by S-019, which
+      delivers that criterion. The counting and local-day boundary are tested here.
   - id: S-019
     title: Monitoring, alerting and backups
     milestone: M4
     parent: foundation
-    delivers: []
+    delivers: [UC-003.AC3]
     design: [NFR-1, NFR-5, NFR-7]
     depends_on: [S-001, S-003, S-004, S-018]
     size: {files: 6, diff_lines: 300}
@@ -320,7 +324,8 @@ stories:
       outbox rows older than 1 hour and a missed daily update, and the daily backup with
       point-in-time recovery kept 30 days plus the restore drill (NFR-1, NFR-5, NFR-7). The alert
       destination is the owner's notification email; the missed-daily-update signal is produced by
-      S-018.
+      S-018, and the missed-daily-update rule here completes UC-003.AC3 on top of S-018's job
+      (which still sends 0 on empty days and retries 3 times then logs Failed).
   - id: S-020
     title: Load test and response-time verification
     milestone: M4
