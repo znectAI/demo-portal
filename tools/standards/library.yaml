@@ -1,0 +1,181 @@
+# The znectAI standards library: one record per entry (docs/design/standards-library.md).
+# `mandatory` entries every project follows; the rest are selected per project from the
+# `applies_when` signals (phase 2: the architect's selection and the checker's signal rules).
+# Signal vocabulary:
+#   requirement_kind: [INT, ...]          a requirement of that kind exists
+#   requirement_text: ["word", ...]       a word in the requirements or use cases (a warning)
+#   design: {consumer_direction: outbound|inbound, consumer_web: true, inbound_webhook: true,
+#            table_named: [...], table_retention: true, entity_field: [...], screens: true,
+#            overview_jobs: true}
+version: v3
+stacks: [python-fastapi]
+
+entries:
+  # ------------------------------------------------------------------ decisions
+  - id: P-ADR-001
+    name: Specs in the repo are the source of truth
+    kind: decision
+    file: decisions/P-ADR-001-specs-as-source-of-truth.md
+    mandatory: true
+  - id: P-ADR-002
+    name: Canonical model as JSON Schema; money in minor units
+    kind: decision
+    file: decisions/P-ADR-002-canonical-model-json-schema.md
+    mandatory: true
+  - id: P-ADR-003
+    name: Web UIs get view models from a BFF
+    kind: decision
+    file: decisions/P-ADR-003-web-bff-view-models.md
+    mandatory: false
+    applies_when:
+      - design: {consumer_web: true}
+  - id: P-ADR-004
+    name: Outbound integrations go through an outbox
+    kind: decision
+    file: decisions/P-ADR-004-outbound-integrations-outbox.md
+    mandatory: false
+    applies_when:
+      - design: {consumer_direction: outbound}
+  - id: P-ADR-005
+    name: Default stack (FastAPI, Postgres, React)
+    kind: decision
+    file: decisions/P-ADR-005-default-stack.md
+    mandatory: true
+  - id: P-ADR-006
+    name: Layer boundaries; errors per layer
+    kind: decision
+    file: decisions/P-ADR-006-layer-boundaries.md
+    mandatory: true
+  - id: P-ADR-007
+    name: One trace id end to end; JSON logs; error references
+    kind: decision
+    file: decisions/P-ADR-007-observability-trace-id.md
+    mandatory: true
+  - id: P-ADR-008
+    name: Screens designed before they are built; the owner approves them
+    kind: decision
+    file: decisions/P-ADR-008-screens-designed.md
+    mandatory: false
+    requires: [P-ADR-003]
+    applies_when:
+      - design: {consumer_web: true}
+  - id: P-ADR-009
+    name: Authentication defaults (server-side sessions, Argon2id, TOTP for admin roles)
+    kind: decision
+    file: decisions/P-ADR-009-authentication-defaults.md
+    mandatory: false
+    applies_when:
+      - requirement_text: ["login", "log in", "password", "sign in"]
+      - design: {entity_field: [password_hash]}
+
+  # ------------------------------------------------------------------ use-case patterns
+  - id: P1
+    name: Query
+    kind: use-case
+    file: patterns/P1-query.md
+    mandatory: true
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/P1-query.md, maturity: proven,
+                       reference: "reference-orders UC-002"}
+  - id: P2
+    name: Command
+    kind: use-case
+    file: patterns/P2-command.md
+    mandatory: true
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/P2-command.md, maturity: proven,
+                       reference: "reference-orders UC-001"}
+  - id: P3
+    name: Outbound integration
+    kind: use-case
+    file: patterns/P3-outbound-integration.md
+    mandatory: false
+    requires: [P-ADR-004]
+    applies_when:
+      - requirement_kind: [INT]
+      - design: {consumer_direction: outbound}
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/P3-outbound-integration.md, maturity: proven,
+                       reference: "reference-orders UC-004"}
+  - id: P4
+    name: Inbound integration
+    kind: use-case
+    file: patterns/P4-inbound-integration.md
+    mandatory: false
+    applies_when:
+      - design: {inbound_webhook: true}
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/P4-inbound-integration.md, maturity: proven,
+                       reference: "reference-orders UC-005"}
+  - id: P5
+    name: Feed / export
+    kind: use-case
+    file: patterns/P5-feed-export.md
+    mandatory: false
+    requires: [P7]
+    applies_when:
+      - requirement_text: ["feed", "export", "csv file"]
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/P5-feed-export.md, maturity: proven,
+                       reference: "reference-orders UC-006"}
+  - id: P7
+    name: Scheduled job
+    kind: use-case
+    file: patterns/P7-scheduled-job.md
+    mandatory: false
+    requires: [X1]
+    applies_when:
+      - requirement_text: ["every day", "daily", "every hour", "every minute", "nightly"]
+      - design: {overview_jobs: true}
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/P7-scheduled-job.md, maturity: draft}
+
+  # ------------------------------------------------------------------ cross-cutting patterns
+  - id: X1
+    name: Observability (trace id, logs, error references, health)
+    kind: cross-cutting
+    file: patterns/X1-observability.md
+    mandatory: true
+    requires: [P-ADR-007]
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/X1-observability.md, maturity: draft}
+  - id: X2
+    name: Audit trail
+    kind: cross-cutting
+    file: patterns/X2-audit-trail.md
+    mandatory: false
+    requires: [X1]
+    applies_when:
+      - requirement_text: ["audit", "who changed"]
+      - design: {table_named: [audit_log, audit]}
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/X2-audit-trail.md, maturity: draft}
+  - id: X3
+    name: Authentication and sessions
+    kind: cross-cutting
+    file: patterns/X3-authentication-sessions.md
+    mandatory: false
+    requires: [P-ADR-009, X2, X5]
+    applies_when:
+      - requirement_text: ["login", "log in", "password", "sign in"]
+      - design: {entity_field: [password_hash]}
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/X3-authentication-sessions.md, maturity: draft}
+  - id: X4
+    name: Retention and erasure
+    kind: cross-cutting
+    file: patterns/X4-retention-erasure.md
+    mandatory: false
+    requires: [P7, X2]
+    applies_when:
+      - requirement_text: ["retention", "kept for", "deleted after", "anonymis", "anonymiz", "erasure", "deletion request"]
+      - design: {table_retention: true}
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/X4-retention-erasure.md, maturity: draft}
+  - id: X5
+    name: Configuration and secrets
+    kind: cross-cutting
+    file: patterns/X5-configuration-secrets.md
+    mandatory: true
+    bindings:
+      python-fastapi: {file: bindings/python-fastapi/X5-configuration-secrets.md, maturity: draft}

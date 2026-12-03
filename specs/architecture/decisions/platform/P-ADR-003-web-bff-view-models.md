@@ -1,4 +1,4 @@
-> Source: znectAI standards v1, decisions/P-ADR-003-web-bff-view-models.md. Do not edit here:
+> Source: znectAI standards v3, decisions/P-ADR-003-web-bff-view-models.md. Do not edit here:
 > amend it with a project ADR, or change the standard.
 
 # P-ADR-003 Web UIs get view models from a backend-for-frontend

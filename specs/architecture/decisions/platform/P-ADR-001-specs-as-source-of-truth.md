@@ -1,4 +1,4 @@
-> Source: znectAI standards v1, decisions/P-ADR-001-specs-as-source-of-truth.md. Do not edit here:
+> Source: znectAI standards v3, decisions/P-ADR-001-specs-as-source-of-truth.md. Do not edit here:
 > amend it with a project ADR, or change the standard.
 
 # P-ADR-001 Specs in the repo are the source of truth

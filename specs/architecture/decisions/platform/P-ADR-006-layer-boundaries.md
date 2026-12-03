@@ -1,4 +1,4 @@
-> Source: znectAI standards v1, decisions/P-ADR-006-layer-boundaries.md. Do not edit here:
+> Source: znectAI standards v3, decisions/P-ADR-006-layer-boundaries.md. Do not edit here:
 > amend it with a project ADR, or change the standard.
 
 # P-ADR-006 Layer boundaries: mapping at the interface, errors per layer

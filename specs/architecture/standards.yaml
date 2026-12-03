@@ -1,0 +1,74 @@
+# The platform standards this project follows (docs: tools/standards/library.yaml).
+# The architect selects entries at design, with the requirement or design item behind
+# each; then `python -m tools.spec_check --render-standards` writes the copies.
+library: v3
+stack: python-fastapi
+selected:
+- id: P-ADR-001
+  because: mandatory
+- id: P-ADR-002
+  because: mandatory
+- id: P-ADR-005
+  because: mandatory
+- id: P-ADR-006
+  because: mandatory
+- id: P-ADR-007
+  because: mandatory
+- id: P1
+  because: mandatory
+- id: P2
+  because: mandatory
+- id: X1
+  because: mandatory
+- id: X5
+  because: mandatory
+- id: P-ADR-003
+  because:
+  - web-ui
+  - screens.md
+- id: P-ADR-004
+  because:
+  - email-service
+  - google-calendar
+- id: P-ADR-008
+  because:
+  - screens.md
+- id: P-ADR-009
+  because:
+  - R-SEC-4
+  - owner_account
+- id: P3
+  because:
+  - R-INT-9
+  - email-service
+  - google-calendar
+- id: P4
+  because:
+  - UC-005
+  - UC-006
+  - email-service
+- id: P7
+  because:
+  - UC-002
+  - UC-003
+  - UC-006
+  - reminders every minute, daily update at 07:00, polling every 5 minutes
+- id: X2
+  because:
+  - R-SEC-6
+  - audit_log
+- id: X3
+  because:
+  - R-SEC-4
+  - UC-004
+  - owner_account
+- id: X4
+  because:
+  - R-SRC-1
+  - R-SRC-3
+  - R-SEC-2
+  - UC-007
+rejected:
+- id: P5
+  because: UC-007's CSV export is a one-off download for one person's data, not a scheduled feed (X4 covers
+    it)

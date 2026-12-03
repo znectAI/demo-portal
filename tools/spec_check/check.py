@@ -1267,6 +1267,11 @@ def run(root: Path, strict: bool = False, max_story_lines: int = DEFAULT_STORY_L
     check_baselines(root, report)
     arch = root / "specs/architecture"
     has_design = (arch / "overview.md").exists() or (arch / "model/canonical.yaml").exists()
+    selecting = (root / "specs/architecture/standards.yaml").exists()
+    if selecting:
+        from tools.spec_check import standards  # imports this module
+
+        standards.check(root, report, has_design)
     has_use_cases = any((root / "specs/use-cases").glob("UC-*.md"))
     if not has_design and not has_use_cases:
         report.notes.append(
@@ -1283,6 +1288,9 @@ def run(root: Path, strict: bool = False, max_story_lines: int = DEFAULT_STORY_L
     if model:
         check_persistence(root, model, report)
     patterns = pattern_ids(root)
+    if selecting and not has_design:
+        # the design selects the patterns: until then a use case may name any the library offers
+        patterns |= standards.library_patterns(root)
     if not patterns:
         report.error("specs/architecture/patterns.md defines no patterns (## P1 ...)")
     criteria = check_use_cases(root, invariant_ids(model) | nfr_ids(root), patterns, report)
@@ -1329,9 +1337,21 @@ def main(argv: list[str] | None = None) -> int:
         help="unplanned and untested work are errors too (for a finished system)",
     )
     parser.add_argument("--quiet", action="store_true", help="only errors and warnings")
+    parser.add_argument("--render-standards", action="store_true",
+                        help="write the standards copies from specs/architecture/standards.yaml, then exit")
     parser.add_argument("--max-story-lines", type=int, default=DEFAULT_STORY_LINES,
                         help=f"largest story the delivery plan may size (default {DEFAULT_STORY_LINES})")
     args = parser.parse_args(argv)
+    if args.render_standards:
+        from tools.spec_check import standards
+
+        try:
+            changed = standards.render(args.root.resolve())
+        except standards.StandardsError as exc:
+            print(f"ERROR  {exc}")
+            return 1
+        print("\n".join(changed) or "standards: the copies are up to date")
+        return 0
     report = run(args.root.resolve(), args.strict, args.max_story_lines)
     for line in report.errors:
         print(f"ERROR  {line}")

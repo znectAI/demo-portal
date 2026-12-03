@@ -1,4 +1,4 @@
-> Source: znectAI standards v2, decisions/P-ADR-008-screens-designed.md. Do not edit here:
+> Source: znectAI standards v3, decisions/P-ADR-008-screens-designed.md. Do not edit here:
 > amend it with a project ADR, or change the standard.
 
 # P-ADR-008 Screens are designed before they are built, and the owner approves them
