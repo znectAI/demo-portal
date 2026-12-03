@@ -126,9 +126,9 @@ stories:
       integrations/google_calendar.py (httpx): event creation via the outbox with the idempotency
       key the appointment reference, the freebusy query for busy intervals, and the OAuth token
       exchange helpers, plus the to_google_event mapping EX-GCAL-1 with the portalRef extended
-      property. The synchronous 3-second free/busy re-check with the 5-minute cache is exercised
-      by S-010; the OAuth connect flow (S-014), the 5-minute polls (S-015, S-016) and the event
-      sync status (S-011) build on this client.
+      property. The synchronous 3-second free/busy re-check at Confirm (S-010) falls back to the
+      5-minute busy-time cache that S-008 builds; the OAuth connect flow (S-014), the 5-minute
+      polls (S-015, S-016) and the event sync status (S-011) build on this client.
   - id: S-007
     title: Owner authentication and create-owner command (O1 login)
     milestone: M1
@@ -155,10 +155,12 @@ stories:
       The slot service computes the slot grid from the business time zone and slot length
       (settings from S-003), starting on the hour and half hour, within the 2-hour/30-day window
       (INV-2), and filters out slots overlapping Google busy intervals read through the client
-      (S-006); the local-to-UTC conversion here is the one DST-aware conversion the booking and
-      every later surface reuse. Builds the P1 screen with EX-WEB-1 and the empty state EX-WEB-5.
-      The DST storage criterion (UC-001.AC13) is delivered by S-010; the synchronous re-check at
-      confirm and the 5-minute poll are S-010 and S-015.
+      (S-006), caching those free/busy results for the next 30 days for 5 minutes. That 5-minute
+      busy-time cache — store plus TTL — is built here: S-010's Confirm re-check falls back to it
+      and S-015 refreshes it. The local-to-UTC conversion here is the one DST-aware conversion the
+      booking and every later surface reuse. Builds the P1 screen with EX-WEB-1 and the empty
+      state EX-WEB-5. The DST storage criterion (UC-001.AC13) is delivered by S-010; the
+      synchronous re-check at confirm and the 5-minute poll are S-010 and S-015.
   - id: S-013
     title: Owner settings — slot length, time zone and business phone
     milestone: M2
@@ -295,15 +297,15 @@ stories:
     parent: UC-005
     delivers: [UC-005.AC5]
     design: [EX-WEB-4, consumers/google-calendar]
-    depends_on: [S-008, S-013, S-014, S-024]
+    depends_on: [S-008, S-011, S-013, S-014, S-024]
     size: {files: 9, diff_lines: 420}
     notes: >
-      The 5-minute busy-time read job: refresh the cached busy intervals for the next 30 days, and
-      compare each Booked appointment's time against them, excluding its own event (by
-      google_event_id) so a new overlapping busy interval flags it while it stays Booked — no
-      auto-cancel, no email (C-4). Builds the flagged list on O2 (S-024) with the
-      to_flagged_appointments_view EX-WEB-4; the slot filtering that consumes the same cache is
-      S-008, and deletion/move detection is S-016.
+      The 5-minute busy-time read job: refresh the 5-minute busy-time cache (built in S-008) for
+      the next 30 days, and compare each Booked appointment's time against it, excluding its own
+      event (by google_event_id, stored by S-011) so a new overlapping busy interval flags it
+      while it stays Booked — no auto-cancel, no email (C-4). Builds the flagged list on O2
+      (S-024) with the to_flagged_appointments_view EX-WEB-4; the slot filtering that consumes the
+      same cache is S-008, and deletion/move detection is S-016.
   - id: S-016
     title: Detect cancelled and moved appointments
     milestone: M3
@@ -371,14 +373,14 @@ stories:
     parent: foundation
     delivers: []
     design: [NFR-2, NFR-3, testing.md]
-    depends_on: [S-010, S-018]
+    depends_on: [S-010]
     size: {files: 5, diff_lines: 260}
     notes: >
       The pre-go-live staging load test from testing.md and R-TEST-2: 100 concurrent visitors and
       200 bookings per day without slowing, and the 95th-percentile response times in NFR-2 (slot
-      list under 1.5 s, Confirm under 2 s including the free/busy re-check). Runs against the full
-      system after booking (S-010) and the daily update (S-018) exist; it produces the numbers the
-      go-live gate checks.
+      list under 1.5 s, Confirm under 2 s including the free/busy re-check). It covers the slot
+      list and Confirm only; it runs against the system after booking (S-010) exists and produces
+      the numbers the go-live gate checks.
   - id: S-021
     title: Retention and anonymisation jobs
     milestone: M4
