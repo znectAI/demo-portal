@@ -7,6 +7,7 @@
 [importlinter]
 root_packages =
     app
+include_external_packages = True
 
 [importlinter:contract:layering]
 name = Layer boundaries (P-ADR-006): api -> service -> repository -> canonical
@@ -38,7 +39,6 @@ source_modules =
 forbidden_modules =
     sqlalchemy
     psycopg
-include_external_packages = True
 
 [importlinter:contract:http-owner]
 name = Only integrations import the HTTP client
@@ -55,7 +55,6 @@ source_modules =
     app.config
 forbidden_modules =
     httpx
-include_external_packages = True
 
 [importlinter:contract:web-framework-owner]
 name = Only the api and app.main import the web framework
@@ -72,4 +71,3 @@ source_modules =
 forbidden_modules =
     fastapi
     starlette
-include_external_packages = True
