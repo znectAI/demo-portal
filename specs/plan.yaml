@@ -8,13 +8,15 @@ milestones:
   - id: M2
     title: Booking
     goal: >
-      A visitor can pick a free slot, enter their details, confirm, and get a confirmation email
-      and a Google Calendar event.
+      The owner connects Google Calendar and sets the slot length, time zone and business phone,
+      and a visitor can then pick a free slot, enter their details, confirm, and get a
+      confirmation email and a Google Calendar event.
   - id: M3
     title: Calendar sync and settings
     goal: >
-      The owner connects Google Calendar and sets the slot length and time zone, and the portal
-      keeps bookings in step with calendar changes (busy time, cancellations, flagging).
+      The owner completes the settings page (business details and reconnect) and reviews flagged
+      appointments, and the portal keeps bookings in step with calendar changes (busy time,
+      cancellations, revocation).
   - id: M4
     title: Reminders, daily update and operations
     goal: >
@@ -157,6 +159,40 @@ stories:
       every later surface reuse. Builds the P1 screen with EX-WEB-1 and the empty state EX-WEB-5.
       The DST storage criterion (UC-001.AC13) is delivered by S-010; the synchronous re-check at
       confirm and the 5-minute poll are S-010 and S-015.
+  - id: S-013
+    title: Owner settings — slot length, time zone and business phone
+    milestone: M2
+    parent: UC-004
+    delivers: [UC-004.AC3, UC-004.AC4]
+    design: [EX-WEB-16, EX-WEB-17, EX-WEB-6]
+    depends_on: [S-002, S-003, S-007, S-008]
+    size: {files: 11, diff_lines: 470}
+    notes: >
+      The settings service and the minimal O2 Settings screen: slot length (15/30/45/60) and the
+      business time zone (a select until first saved, then read-only) plus the business phone the
+      portal shows to customers, each save written to the audit log. Builds to_settings_view
+      EX-WEB-16 (the full view model — banner, flagged count and all five settings, computed from
+      the GoogleConnection, appointments and settings tables even though the banner/flagged/list
+      sections are rendered later) and to_settings_command EX-WEB-17, reusing the EX-WEB-6 field
+      errors. It follows S-008 so UC-004.AC3/AC4 can prove a saved slot length/time zone is what
+      the slot list offers. The business address and owner notification email, the reconnect
+      banner and the flagged list are S-024; the Google connect flow is S-014.
+  - id: S-014
+    title: Google Calendar connection — OAuth connect
+    milestone: M2
+    parent: UC-004
+    delivers: []
+    design: [consumers/google-calendar]
+    depends_on: [S-003, S-006, S-013]
+    size: {files: 6, diff_lines: 320}
+    notes: >
+      The OAuth 2.0 connect flow behind the O2 "Connect" action: redirect to Google's consent
+      screen, the callback, requesting the calendar.events and calendar.freebusy scopes, and
+      storing the encrypted refresh token with calendar_id primary and connection_status
+      connected. Builds on the token-exchange helpers in S-006 and the GoogleConnection table in
+      S-003; the O2 screen that hosts the button is S-013. Revocation/expiry detection, the
+      reconnect action, the alert email and the re-enqueueing of pending events are S-025, which
+      delivers UC-004.AC2.
   - id: S-009
     title: Booking details form (P2) and field validation
     milestone: M2
@@ -205,7 +241,7 @@ stories:
       capped at 30 for up to 24 hours, then Failed, sending the owner an alert email after 1 hour
       and again at final failure (UC-001.AC3, UC-001.AC8). Uses the outbox retry job (S-004) and
       the client (S-006); exactly one event is created across retries because the idempotency key
-      is the reference. The reconnect/revocation alert is S-014.
+      is the reference. The reconnect/revocation alert is S-025.
   - id: S-012
     title: Anti-abuse — IP rate limit and CAPTCHA verification
     milestone: M2
@@ -221,52 +257,53 @@ stories:
       Builds the P3 rate-limited (EX-WEB-10) and CAPTCHA-failed (EX-WEB-11) error views and the
       NFR-9 tests; the token is rendered and sent by P3 in S-010, never reaching the booking
       command.
-  - id: S-013
-    title: Owner settings — slot length, time zone and business details (O2)
+  - id: S-024
+    title: Owner settings — business details and flagged appointments (full O2)
     milestone: M3
     parent: UC-004
-    delivers: [UC-004.AC3, UC-004.AC4]
-    design: [EX-WEB-16, EX-WEB-17]
-    depends_on: [S-002, S-003, S-007, S-008]
-    size: {files: 11, diff_lines: 470}
+    delivers: []
+    design: [consumers/web-ui]
+    depends_on: [S-013, S-014]
+    size: {files: 8, diff_lines: 380}
     notes: >
-      The settings service and the O2 Settings screen: slot length (15/30/45/60), business time
-      zone (a select until first saved, then read-only), business phone/address and the owner
-      notification email, with each save written to the audit log. Builds the to_settings_view
-      EX-WEB-16 (including the reconnect banner and flagged count, read from the GoogleConnection
-      and appointments tables) and the to_settings_command EX-WEB-17, and reuses EX-WEB-6 field
-      errors. The Google connect/revocation logic is S-014 and the flagged list is S-015.
-  - id: S-014
-    title: Google Calendar connection — OAuth connect, reconnect and revocation alert
+      Completes the O2 Settings screen: the business address and owner notification email fields
+      (the address for reminders/privacy and the daily-update/alerts address), the "Connected ·
+      primary" line and reconnect banner rendered from connection_status (EX-WEB-16), and the
+      "Appointments to check" count with its "Nothing to check." empty state. Each save is
+      audited. Reuses the to_settings_view/to_settings_command mappings (EX-WEB-16, EX-WEB-17)
+      and the field-error view (EX-WEB-6) from S-013; the flagged list itself (EX-WEB-4) is
+      rendered by S-015, and the reconnect/revocation logic that sets connection_status is S-025.
+  - id: S-025
+    title: Google Calendar connection — revocation alert, reconnect and re-enqueue
     milestone: M3
     parent: UC-004
     delivers: [UC-004.AC2]
     design: [consumers/google-calendar]
-    depends_on: [S-003, S-004, S-005, S-006, S-007, S-010, S-011, S-013]
-    size: {files: 9, diff_lines: 430}
+    depends_on: [S-004, S-005, S-011, S-014, S-024]
+    size: {files: 7, diff_lines: 360}
     notes: >
-      The OAuth 2.0 connect flow behind the O2 "Connect/Reconnect" action: redirect to Google's
-      consent screen, the callback, storing the encrypted refresh token and chosen calendar
-      (primary), reading calendar.freebusy and calendar.events. Detects a revoked or expired
-      grant on the next call, sets connection_status, sends the owner alert email and shows the
-      reconnect banner (already rendered by EX-WEB-16), and after reconnecting re-enqueues the
-      Pending Google-event outbox rows written by the booking (S-010) so the sync handler (S-011)
-      creates them through the outbox (S-004). The polls that use the token are S-015 and S-016.
+      Detects a revoked or expired grant when the portal next calls Google, sets connection_status
+      revoked/expired, sends the owner alert email and shows the reconnect banner (rendered by
+      S-024). After the owner reconnects through the S-014 connect flow, re-enqueues the Pending
+      Google-event outbox rows written by S-010 so the sync handler (S-011) creates them through
+      the outbox (S-004); the alert email uses the email client (S-005). Delivers UC-004.AC2; the
+      busy-time and event-status polls (S-015, S-016) reuse the token and may be the call that
+      detects the revocation.
   - id: S-015
     title: Busy-time poll and flagging of affected appointments
     milestone: M3
     parent: UC-005
     delivers: [UC-005.AC5]
     design: [EX-WEB-4, consumers/google-calendar]
-    depends_on: [S-002, S-003, S-006, S-008, S-013, S-014]
+    depends_on: [S-008, S-013, S-014, S-024]
     size: {files: 9, diff_lines: 420}
     notes: >
       The 5-minute busy-time read job: refresh the cached busy intervals for the next 30 days, and
       compare each Booked appointment's time against them, excluding its own event (by
       google_event_id) so a new overlapping busy interval flags it while it stays Booked — no
-      auto-cancel, no email (C-4). Builds the flagged list on O2 with the to_flagged_appointments_view
-      EX-WEB-4; the slot filtering that consumes the same cache is S-008, and deletion/move
-      detection is S-016.
+      auto-cancel, no email (C-4). Builds the flagged list on O2 (S-024) with the
+      to_flagged_appointments_view EX-WEB-4; the slot filtering that consumes the same cache is
+      S-008, and deletion/move detection is S-016.
   - id: S-016
     title: Detect cancelled and moved appointments
     milestone: M3
@@ -319,13 +356,15 @@ stories:
     depends_on: [S-001, S-003, S-004, S-018]
     size: {files: 6, diff_lines: 300}
     notes: >
-      Operational configuration and checks for the managed platform: the 1-minute uptime probe
-      against the S-001 health endpoint, alert rules for error rate above 5% over 5 minutes,
-      outbox rows older than 1 hour and a missed daily update, and the daily backup with
-      point-in-time recovery kept 30 days plus the restore drill (NFR-1, NFR-5, NFR-7). The alert
-      destination is the owner's notification email; the missed-daily-update signal is produced by
-      S-018, and the missed-daily-update rule here completes UC-003.AC3 on top of S-018's job
-      (which still sends 0 on empty days and retries 3 times then logs Failed).
+      Operational configuration and checks for the managed hosting platform: the 1-minute uptime
+      probe against the S-001 health endpoint, the daily backup with point-in-time recovery kept
+      30 days plus the restore drill, and the NFR-7 alert rules for error rate above 5% over 5
+      minutes, outbox rows older than 1 hour and a missed daily update. These operational alerts
+      are sent by the hosting platform's alert rules (the ops dashboard), not by the portal
+      through the email service, so S-019 does not depend on the email client; the rules route to
+      the owner's notification email (the overview's operator assumption). The missed-daily-update
+      signal is produced by S-018, and the missed-daily-update rule here completes UC-003.AC3 on
+      top of S-018's job (which still sends 0 on empty days and retries 3 times then logs Failed).
   - id: S-020
     title: Load test and response-time verification
     milestone: M4
