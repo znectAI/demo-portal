@@ -20,7 +20,7 @@ def test_settings_is_base_settings_subclass():
 
 @pytest.mark.req("X5")
 def test_settings_reads_database_url(monkeypatch):
-    url = "postgresql+psycopg://tester:secret@db.example:5432/app"
+    url = "postgresql+psycopg://tester@db.example:5432/app"
     monkeypatch.setenv("DATABASE_URL", url)
     assert Settings().database_url == url
 
