@@ -12,10 +12,11 @@ import re
 from datetime import datetime
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app.config import Settings
 from app.main import create_app
 from app.observability import JsonFormatter, current_trace_id, mask_pii, new_trace
-from fastapi.testclient import TestClient
 
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
 HEX16 = re.compile(r"^[0-9a-f]{16}$")

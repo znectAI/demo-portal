@@ -9,9 +9,10 @@ when Postgres answers ``SELECT 1``, else ``503`` problem+json with only
 import re
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app.config import Settings
 from app.main import create_app
-from fastapi.testclient import TestClient
 
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
 

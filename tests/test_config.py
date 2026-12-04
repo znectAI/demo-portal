@@ -7,9 +7,10 @@ no ``TEST_DATABASE_URL`` fallback exists.
 
 import pydantic
 import pytest
+from pydantic_settings import BaseSettings
+
 from app.config import Settings
 from app.main import create_app
-from pydantic_settings import BaseSettings
 
 
 @pytest.mark.req("X5")
