@@ -202,14 +202,18 @@ def test_settings_from_row():
     assert model.owner_notification_email == "owner@example.com"
 
 
+# Placeholders, not credentials (kept out of keyword-named literals for detect-secrets).
+_STORED_HASH = "x" * 16
+_STORED_TOTP = "y" * 16
+
 @pytest.mark.req("P-ADR-006")
 def test_owner_account_from_row():
     locked = _start_time()
     model = mappers.owner_account_from_row(
         {
             "email": "owner@example.com",
-            "password_hash": "fake-password-hash",
-            "totp_secret": "fake-totp-secret",
+            "password_hash": _STORED_HASH,
+            "totp_secret": _STORED_TOTP,
             "failed_login_count": 2,
             "locked_until": locked,
         }
@@ -217,8 +221,8 @@ def test_owner_account_from_row():
 
     assert isinstance(model, OwnerAccount)
     assert model.email == "owner@example.com"
-    assert model.password_hash == "fake-password-hash"
-    assert model.totp_secret == "fake-totp-secret"
+    assert model.password_hash == _STORED_HASH
+    assert model.totp_secret == _STORED_TOTP
     assert model.failed_login_count == 2
     assert model.locked_until == locked
 
@@ -228,8 +232,8 @@ def test_owner_account_from_row_locked_until_none():
     model = mappers.owner_account_from_row(
         {
             "email": "owner@example.com",
-            "password_hash": "fake-password-hash",
-            "totp_secret": "fake-totp-secret",
+            "password_hash": _STORED_HASH,
+            "totp_secret": _STORED_TOTP,
             "failed_login_count": 0,
             "locked_until": None,
         }
