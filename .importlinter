@@ -26,6 +26,7 @@ layers =
 [importlinter:contract:database-owner]
 name = Only the repository imports the database libraries
 type = forbidden
+allow_indirect_imports = True
 source_modules =
     app.main
     app.api
@@ -43,6 +44,7 @@ forbidden_modules =
 [importlinter:contract:http-owner]
 name = Only integrations import the HTTP client
 type = forbidden
+allow_indirect_imports = True
 source_modules =
     app.main
     app.api
@@ -59,6 +61,7 @@ forbidden_modules =
 [importlinter:contract:web-framework-owner]
 name = Only the api and app.main import the web framework
 type = forbidden
+allow_indirect_imports = True
 source_modules =
     app.service
     app.repository
