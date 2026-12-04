@@ -4,4 +4,7 @@ pydantic>=2
 pydantic-settings
 sqlalchemy>=2
 psycopg[binary]
-httpx
+httpx# fastapi's built-in telemetry calls opentelemetry._logs.get_logger with the pre-1.46
+# signature; opentelemetry 1.46 changed it (TypeError in every request). Lift when fixed upstream.
+opentelemetry-api<1.46
+opentelemetry-sdk<1.46
