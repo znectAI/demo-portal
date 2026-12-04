@@ -206,6 +206,7 @@ def test_settings_from_row():
 _STORED_HASH = "x" * 16
 _STORED_TOTP = "y" * 16
 
+
 @pytest.mark.req("P-ADR-006")
 def test_owner_account_from_row():
     locked = _start_time()
