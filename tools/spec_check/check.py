@@ -55,6 +55,8 @@ SPEC_ID = re.compile(r"\b(?:UC-\d{3}\.AC\d+|NFR-\d+|EX-[A-Z]+-\d+|INV-\d+)\b")
 REQ_DEF = re.compile(r"\*\*(R-[A-Z]+-\d+)\*\*")
 REQ_LIKE = re.compile(r"\*\*(R-[A-Za-z]+-[^*\s]*)\*\*")  # an attempt at an id, e.g. **R-use-9**
 STORY_ID = re.compile(r"\b[A-Z][A-Z0-9]*\.AC\d+\b")  # e.g. BOOT.AC2: story-level, not in specs
+# A decision or pattern a test verifies (a foundation story has no use-case criteria to cite)
+DECISION_ID = re.compile(r"(?:P-ADR-\d{3}|ADR-\d{3}|[PX]\d+)")
 AC_DEF = re.compile(r"\*\*(UC-\d{3}\.AC\d+)\*\*")
 # A criterion dropped or replaced keeps its id, retired: "- **UC-005.AC1** Removed — superseded by C-2"
 AC_RETIRED = re.compile(r"\*\*(UC-\d{3}\.AC\d+)\*\*\s*(?:Removed|Superseded)\b", re.IGNORECASE)
@@ -309,7 +311,7 @@ def check_use_cases(
         first = text.splitlines()[0] if text else ""
         if not first.startswith(f"# {uc} "):
             report.error(f"{name}: the first line must be '# {uc} <Name>'")
-        headings = re.findall(r"^## (.+)$", text, re.M)
+        headings = re.findall(r"^## (.+)$", text, re.MULTILINE)
         for section in USE_CASE_SECTIONS:
             if not any(h.strip().startswith(section) for h in headings):
                 report.error(f"{name}: missing section '## {section}'")
@@ -340,13 +342,13 @@ def check_use_cases(
 
 def pattern_ids(root: Path) -> set[str]:
     path = root / "specs/architecture/patterns.md"
-    return set(re.findall(r"^## (P\d+)\b", path.read_text(), re.M)) if path.exists() else set()
+    return set(re.findall(r"^## (P\d+)\b", path.read_text(), re.MULTILINE)) if path.exists() else set()
 
 
 def nfr_ids(root: Path) -> set[str]:
     path = root / "specs/architecture/overview.md"
     return (
-        set(re.findall(r"^\|\s*(NFR-\d+)\s*\|", path.read_text(), re.M)) if path.exists() else set()
+        set(re.findall(r"^\|\s*(NFR-\d+)\s*\|", path.read_text(), re.MULTILINE)) if path.exists() else set()
     )
 
 
@@ -482,6 +484,19 @@ def check_baselines(root: Path, report: Report) -> None:
             report.error(f"{BASELINES}: more than one current {layer} baseline ({', '.join(tags)})")
 
 
+def decision_ids(root: Path) -> set[str]:
+    """The project ADRs, platform decisions and patterns a test may cite."""
+    adr_dir = root / "specs" / "architecture" / "decisions"
+    found = {m.group(0) for p in adr_dir.rglob("*.md") if (m := re.match(r"(?:P-)?ADR-\d{3}", p.name))}
+    try:
+        from . import standards
+        if (root / standards.SELECTION).exists():
+            found |= set(standards.selected_ids(standards.load_selection(root)))
+    except Exception:  # an unreadable selection is reported by the standards checks
+        pass
+    return found
+
+
 def check_traceability(
     root: Path,
     criteria: dict[str, list[str]],
@@ -501,6 +516,13 @@ def check_traceability(
                 report.error(f"{', '.join(sorted(files))} cites {cid}, which no spec defines")
         elif STORY_ID.fullmatch(cid):
             report.notes.append(f"{cid} is a story-level criterion (not in specs)")
+        elif DECISION_ID.fullmatch(cid):
+            if cid in decision_ids(root):
+                report.notes.append(f"{cid} is a decision or pattern verified by "
+                                    f"{', '.join(sorted(files))}")
+            else:
+                report.error(f"{', '.join(sorted(files))} cites {cid}, which is neither a selected "
+                             "platform standard nor a project ADR")
         else:
             report.error(f"{', '.join(sorted(files))} cites {cid!r}, which isn't a criterion ID")
 
