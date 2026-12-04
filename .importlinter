@@ -1,0 +1,76 @@
+# Layer boundaries from specs/architecture/overview.md and P-ADR-006 (rule 4).
+# Each layer may import only the layers below it; the composition root (app.main) is not a
+# layer and may import everything. External-library ownership follows P-ADR-006 rule 4:
+# only the repository imports SQLAlchemy/psycopg, only integrations import httpx, only the
+# api (and app.main) import FastAPI.
+
+[importlinter]
+root_packages =
+    app
+include_external_packages = True
+
+[importlinter:contract:layering]
+name = Layer boundaries (P-ADR-006): api -> service -> repository -> canonical
+type = layers
+layers =
+    app.api
+    app.jobs
+    app.integrations
+    app.service
+    app.repository
+    app.mapping
+    app.config
+    app.observability
+    app.canonical
+
+[importlinter:contract:database-owner]
+name = Only the repository imports the database libraries
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    app.main
+    app.api
+    app.service
+    app.integrations
+    app.mapping
+    app.jobs
+    app.canonical
+    app.observability
+    app.config
+forbidden_modules =
+    sqlalchemy
+    psycopg
+
+[importlinter:contract:http-owner]
+name = Only integrations import the HTTP client
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    app.main
+    app.api
+    app.service
+    app.repository
+    app.mapping
+    app.jobs
+    app.canonical
+    app.observability
+    app.config
+forbidden_modules =
+    httpx
+
+[importlinter:contract:web-framework-owner]
+name = Only the api and app.main import the web framework
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    app.service
+    app.repository
+    app.integrations
+    app.mapping
+    app.jobs
+    app.canonical
+    app.observability
+    app.config
+forbidden_modules =
+    fastapi
+    starlette

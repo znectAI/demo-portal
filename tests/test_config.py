@@ -1,0 +1,43 @@
+"""Tests for ``app/config.py`` — the X5 configuration and secrets pattern.
+
+Covers: one typed pydantic-settings ``Settings`` with required ``DATABASE_URL``,
+loaded once at start-up; a missing ``DATABASE_URL`` fails naming the setting and
+no ``TEST_DATABASE_URL`` fallback exists.
+"""
+
+import pydantic
+import pytest
+from pydantic_settings import BaseSettings
+
+from app.config import Settings
+from app.main import create_app
+
+
+@pytest.mark.req("X5")
+def test_settings_is_base_settings_subclass():
+    assert issubclass(Settings, BaseSettings)
+
+
+@pytest.mark.req("X5")
+def test_settings_reads_database_url(monkeypatch):
+    url = "postgresql+psycopg://tester@db.example:5432/app"
+    monkeypatch.setenv("DATABASE_URL", url)
+    assert Settings().database_url == url
+
+
+@pytest.mark.req("X5")
+def test_missing_database_url_fails_naming_setting(monkeypatch):
+    # ``TEST_DATABASE_URL`` must be ignored: there is no fallback to it (S-001 / X5).
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("TEST_DATABASE_URL", "postgresql+psycopg://postgres@localhost:5432/other")
+
+    assert "test_database_url" not in Settings.model_fields
+
+    with pytest.raises(pydantic.ValidationError) as exc_info:
+        Settings()
+    assert "database_url" in str(exc_info.value)
+
+    # The composition root builds Settings() on start-up, so it fails the same way.
+    with pytest.raises(pydantic.ValidationError) as exc_info:
+        create_app()
+    assert "database_url" in str(exc_info.value)

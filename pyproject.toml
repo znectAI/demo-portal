@@ -1,0 +1,21 @@
+[project]
+name = "demo-portal"
+version = "0.1.0"
+description = "Demo portal appointment-booking backend"
+requires-python = ">=3.12"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+# tools/ is vendored (pipeline-owned) — never lint or format it.
+extend-exclude = ["tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "req(id): acceptance criterion from docs/plans/issue-31.md this test proves",
+]
