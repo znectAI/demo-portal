@@ -252,6 +252,33 @@ def test_log_line_masks_pii():
     assert "07123456789" not in data["message"]
 
 
+@pytest.mark.req("ADR-002")
+def test_formatter_masks_route_pii():
+    # ADR-002 masks every free-text field, not only ``message`` — an email (or
+    # phone) can sit in the request path and must not reach the log.
+    formatter = JsonFormatter()
+    record = logging.LogRecord(
+        name="app",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="request handled",
+        args=(),
+        exc_info=None,
+    )
+    record.trace_id = "0af7651916cd43dd8448eb211c80319c"
+    record.layer = "api"
+    record.event = "request"
+    record.route = "/users/jane@example.com/call/07123456789"
+
+    data = json.loads(formatter.format(record))
+
+    assert "jane@example.com" not in data["route"]
+    assert "07123456789" not in data["route"]
+    assert "***@***" in data["route"]
+    assert "***" in data["route"]
+
+
 @pytest.mark.req("P-ADR-006")
 def test_unhandled_exception_is_500_traceid_only():
     app = create_app(Settings())
@@ -272,3 +299,41 @@ def test_unhandled_exception_is_500_traceid_only():
     assert HEX32.fullmatch(body["traceId"])
     assert "boom" not in response.text
     assert "Traceback" not in response.text
+
+
+@pytest.mark.req("P-ADR-007")
+def test_unhandled_exception_logs_error_line(caplog):
+    caplog.set_level(logging.INFO)
+    caplog.handler.setFormatter(JsonFormatter())
+
+    app = create_app(Settings())
+
+    def explode() -> None:
+        raise RuntimeError("boom: internal detail that must not leak")
+
+    app.add_api_route("/boom", explode, methods=["GET"])
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/boom")
+
+    trace_id = response.json()["traceId"]
+
+    error_lines = []
+    for raw in caplog.text.splitlines():
+        raw = raw.strip()
+        if not raw:
+            continue
+        record = json.loads(raw)
+        if record.get("event") == "error":
+            error_lines.append(record)
+
+    # One error-level line, under the request's trace id, with type/message/traceback.
+    assert len(error_lines) == 1
+    line = error_lines[0]
+    assert line["level"] == "error"
+    assert line["layer"] == "api"
+    assert line["trace_id"] == trace_id
+    assert line["error"]["type"] == "RuntimeError"
+    assert "boom" in line["error"]["message"]
+    assert "Traceback" in line["error"]["traceback"]
+    assert "RuntimeError" in line["error"]["traceback"]

@@ -10,7 +10,6 @@ import logging
 import re
 import secrets
 import time
-from contextvars import ContextVar
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -27,10 +26,6 @@ _TRACEPARENT_RE = re.compile(
     r"-(?P<span_id>[0-9a-f]{16})-(?P<flags>[0-9a-f]{2})$",
     re.IGNORECASE,
 )
-
-# The span id chosen for the current request, kept beside ``observability``'s trace id
-# so the 500 handler can echo the same ``traceparent`` the middleware chose.
-_span_id: ContextVar[str] = ContextVar("span_id", default="")
 
 
 def _parse_traceparent(header: str | None) -> tuple[str, str] | None:
@@ -91,12 +86,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def trace_middleware(request: Request, call_next):
         trace_id, span_id = _new_trace_pair(request.headers.get("traceparent"))
         new_trace(trace_id)
-        _span_id.set(span_id)
 
         started = time.perf_counter()
         try:
             response = await call_next(request)
         except Exception:
+            # P-ADR-007 point 3: an unhandled exception is an error worth a look, so
+            # log its type, message and traceback at ``error`` level under the trace id.
+            logger.error(
+                "unhandled exception",
+                exc_info=True,
+                extra={
+                    "trace_id": current_trace_id(),
+                    "layer": "api",
+                    "event": "error",
+                    "route": request.url.path,
+                },
+            )
             _log_request(logger, request, 500, started)
             raise
 
@@ -106,13 +112,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        # The 500 problem+json carries only the trace id (P-ADR-006); the middleware
+        # sets the response ``traceparent`` for requests it returns.
         return JSONResponse(
             status_code=500,
             media_type="application/problem+json",
             content={"traceId": current_trace_id()},
-            headers={
-                "traceparent": _traceparent_header(current_trace_id(), _span_id.get()),
-            },
         )
 
     return app

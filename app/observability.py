@@ -60,8 +60,19 @@ class JsonFormatter(logging.Formatter):
             "event": getattr(record, "event", None),
             "message": mask_pii(record.getMessage()),
         }
-        for field in ("route", "status", "ms"):
+        route = getattr(record, "route", None)
+        if route is not None:
+            # ADR-002: the route is free text — a customer email can sit in the path.
+            entry["route"] = mask_pii(str(route))
+        for field in ("status", "ms"):
             value = getattr(record, field, None)
             if value is not None:
                 entry[field] = value
+        if record.exc_info:
+            exc_type, exc_value, _ = record.exc_info
+            entry["error"] = {
+                "type": exc_type.__name__,
+                "message": mask_pii(str(exc_value)),
+                "traceback": mask_pii(self.formatException(record.exc_info)),
+            }
         return json.dumps(entry)
