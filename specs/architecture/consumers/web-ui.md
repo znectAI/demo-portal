@@ -78,8 +78,11 @@ input:
   timezone: "Europe/Amsterdam"
 output:
   days:
-    - date: "Monday 1 December"
-      times: ["09:00", "09:30"]
+    - date: "Tuesday 1 December"
+      times: ["10:00"]
+      slots:
+        - start: "2026-12-01T09:00:00Z"
+          end: "2026-12-01T09:30:00Z"
 ```
 
 ```yaml
