@@ -36,7 +36,8 @@ def _empty_auth_tables(clean_auth_tables):
 
 
 def _client(url: str = URL) -> TestClient:
-    return TestClient(create_app(Settings(database_url=url)))
+    # https: the session cookie is Secure, so a plain-http client would never send it back.
+    return TestClient(create_app(Settings(database_url=url)), base_url="https://testserver")
 
 
 def _seed_owner(url):
@@ -167,7 +168,7 @@ def test_require_role_csrf_on_unsafe_method(applied_migrations):
     def _unsafe(_: dict = Depends(require_role("owner"))):  # noqa: B008
         return {"ok": True}
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="https://testserver") as client:
         # No session cookie → 401.
         assert client.post("/owner/unsafe").status_code == 401
 
