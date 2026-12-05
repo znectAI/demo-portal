@@ -9,11 +9,12 @@ intervals. ``exchange_code``/``refresh_access_token`` perform the OAuth 2.0 toke
 exchanges (R-INT-5).
 
 Only integrations imports ``httpx`` (P-ADR-006 rule 4). Errors reuse the sender contract's
-``TemporaryFailure`` (timeout/5xx/connection) and ``PermanentFailure`` (4xx or a missing
+``TemporaryFailure`` (timeout/429/5xx/connection) and ``PermanentFailure`` (4xx or a missing
 envelope field), so the outbox retries or abandons identically to the email sender.
 """
 
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -59,20 +60,37 @@ def _call(
 ) -> httpx.Response:
     """Run one request and map transport/HTTP errors onto the sender contract.
 
-    2xx returns the response for the caller to parse; a 4xx raises
-    ``PermanentFailure`` (a definitive rejection) and a timeout/connection error or
-    any other status raises ``TemporaryFailure`` (worth a later retry).
+    2xx returns the response for the caller to parse; a definite 4xx raises
+    ``PermanentFailure``. A rate limit (429) is retryable rather than terminal —
+    Google may ask for a later attempt in ``Retry-After``, but the outbox has no
+    sender-supplied delay, so the normal capped exponential backoff (NFR-4) applies.
+    Likewise a timeout/connection error or any other non-2xx status raises
+    ``TemporaryFailure`` (worth a later retry).
     """
     try:
         response = client.request(method, url, **kwargs)
     except httpx.RequestError as exc:
         raise senders.TemporaryFailure(f"{context}: {exc}") from exc
 
+    if response.status_code == 429:
+        raise senders.TemporaryFailure(f"{context} rate limited: HTTP 429")
     if response.is_client_error:
         raise senders.PermanentFailure(f"{context}: HTTP {response.status_code}")
     if not response.is_success:
         raise senders.TemporaryFailure(f"{context} unavailable: HTTP {response.status_code}")
     return response
+
+
+def _owned_client(client: httpx.Client | None) -> AbstractContextManager[httpx.Client]:
+    """Yield ``client`` when supplied (left open), else a new client closed on exit.
+
+    The token-exchange and freebusy helpers accept a caller-owned ``httpx.Client`` (so
+    the Confirm re-check can impose its 3-second timeout); when the caller passes none,
+    the helper owns the default client and must close it rather than leak the socket.
+    """
+    if client is None:
+        return httpx.Client()
+    return nullcontext(client)
 
 
 def _parse_instant(value: str) -> datetime:
@@ -110,18 +128,17 @@ def exchange_code(
     client: httpx.Client | None = None,
 ) -> TokenSet:
     """Exchange an authorization code for a ``TokenSet`` (R-INT-5)."""
-    if client is None:
-        client = httpx.Client()
-    return _exchange(
-        client=client,
-        data={
-            "grant_type": "authorization_code",
-            "code": code,
-            "redirect_uri": redirect_uri,
-            "client_id": client_id,
-            "client_secret": client_secret,
-        },
-    )
+    with _owned_client(client) as owned:
+        return _exchange(
+            client=owned,
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "client_id": client_id,
+                "client_secret": client_secret,
+            },
+        )
 
 
 def refresh_access_token(
@@ -136,17 +153,16 @@ def refresh_access_token(
     A refresh grant yields no new refresh token, so ``TokenSet.refresh_token`` stays
     ``None`` and the caller keeps the one it already holds.
     """
-    if client is None:
-        client = httpx.Client()
-    return _exchange(
-        client=client,
-        data={
-            "grant_type": "refresh_token",
-            "refresh_token": refresh_token,
-            "client_id": client_id,
-            "client_secret": client_secret,
-        },
-    )
+    with _owned_client(client) as owned:
+        return _exchange(
+            client=owned,
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": client_id,
+                "client_secret": client_secret,
+            },
+        )
 
 
 def freebusy(
@@ -163,26 +179,25 @@ def freebusy(
     caller supplies the ``httpx.Client`` so the synchronous Confirm re-check can impose
     its 3-second timeout (R-INT-4); the 5-minute poll reuses the same client.
     """
-    if client is None:
-        client = httpx.Client()
-    response = _call(
-        client,
-        "POST",
-        f"{GOOGLE_CALENDAR_BASE_URL}/freeBusy",
-        context="Google Calendar freebusy",
-        headers={"Authorization": f"Bearer {access_token}"},
-        json={
-            "timeMin": time_min.astimezone(UTC).isoformat(),
-            "timeMax": time_max.astimezone(UTC).isoformat(),
-            "items": [{"id": calendar_id}],
-        },
-    )
-    calendars = response.json().get("calendars", {}) or {}
-    busy = (calendars.get(calendar_id) or {}).get("busy", []) or []
-    return [
-        BusyInterval(start=_parse_instant(item["start"]), end=_parse_instant(item["end"]))
-        for item in busy
-    ]
+    with _owned_client(client) as owned:
+        response = _call(
+            owned,
+            "POST",
+            f"{GOOGLE_CALENDAR_BASE_URL}/freeBusy",
+            context="Google Calendar freebusy",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={
+                "timeMin": time_min.astimezone(UTC).isoformat(),
+                "timeMax": time_max.astimezone(UTC).isoformat(),
+                "items": [{"id": calendar_id}],
+            },
+        )
+        calendars = response.json().get("calendars", {}) or {}
+        busy = (calendars.get(calendar_id) or {}).get("busy", []) or []
+        return [
+            BusyInterval(start=_parse_instant(item["start"]), end=_parse_instant(item["end"]))
+            for item in busy
+        ]
 
 
 class GoogleCalendarEventSender:

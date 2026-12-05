@@ -237,6 +237,37 @@ def test_token_exchange_retryable_failure_on_5xx(refresh):
 
 @pytest.mark.req("P3")
 @pytest.mark.parametrize("refresh", [False, True])
+def test_token_exchange_retryable_failure_on_429(refresh):
+    # A rate limit is transient, not a terminal rejection: the outbox must retry later.
+    def handler(request):
+        return httpx.Response(429, headers={"Retry-After": "60"})
+
+    with pytest.raises(senders.TemporaryFailure):
+        _exchange(handler, refresh=refresh)
+
+
+@pytest.mark.req("P3")
+def test_token_exchange_leaves_caller_supplied_client_open():
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={"access_token": _BEARER, "refresh_token": _REFRESH, "expires_in": 3600},
+        )
+
+    client = _client(handler)
+    exchange_code(
+        code=_CODE_VALUE,
+        redirect_uri=_REDIRECT_URI,
+        client_id=_APP_ID,
+        client_secret=_APP_SHARED,
+        client=client,
+    )
+
+    assert client.is_closed is False  # owned by the caller: never closed here
+
+
+@pytest.mark.req("P3")
+@pytest.mark.parametrize("refresh", [False, True])
 def test_token_exchange_retryable_failure_on_timeout(refresh):
     def handler(request):
         raise httpx.TimeoutException("timed out")
@@ -360,6 +391,21 @@ def test_freebusy_retryable_failure_on_5xx():
 
 
 @pytest.mark.req("P1")
+def test_freebusy_retryable_failure_on_429():
+    def handler(request):
+        return httpx.Response(429, headers={"Retry-After": "2"})
+
+    with pytest.raises(senders.TemporaryFailure):
+        freebusy(
+            calendar_id=CALENDAR_ID,
+            access_token=_BEARER,
+            time_min=TIME_MIN,
+            time_max=TIME_MAX,
+            client=_client(handler),
+        )
+
+
+@pytest.mark.req("P1")
 def test_freebusy_retryable_failure_on_timeout():
     def handler(request):
         raise httpx.TimeoutException("timed out")
@@ -445,6 +491,18 @@ def test_send_retryable_failure_on_5xx():
         if request.method == "GET":
             return httpx.Response(200, json={"items": []})
         return httpx.Response(503)
+
+    with pytest.raises(senders.TemporaryFailure):
+        _sender(handler).send(payload=_payload(), idempotency_key="APT-0001", trace_id=TRACE_ID)
+
+
+@pytest.mark.req("P3")
+def test_send_retryable_failure_on_429():
+    # A 429 on create is transient: the outbox retries rather than dropping the event.
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"items": []})
+        return httpx.Response(429, headers={"Retry-After": "60"})
 
     with pytest.raises(senders.TemporaryFailure):
         _sender(handler).send(payload=_payload(), idempotency_key="APT-0001", trace_id=TRACE_ID)
