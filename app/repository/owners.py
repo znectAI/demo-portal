@@ -22,6 +22,16 @@ def load_account(conn: Connection, email: str) -> OwnerAccount | None:
     return None if row is None else owner_account_from_row(row)
 
 
+def load_any_account(conn: Connection) -> OwnerAccount | None:
+    """Return any owner account, or ``None`` when the portal has none yet.
+
+    The portal has a single owner (R-ROLE-1), so ``create_owner`` uses this to
+    refuse a second account regardless of the attempted email.
+    """
+    row = conn.execute(sa.select(tables.owner_account).limit(1)).mappings().first()
+    return None if row is None else owner_account_from_row(row)
+
+
 def insert_account(conn: Connection, account: OwnerAccount) -> None:
     """Insert one owner account into the caller's open transaction."""
     conn.execute(
