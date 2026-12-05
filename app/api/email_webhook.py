@@ -3,11 +3,12 @@
 ``POST /email/webhook`` receives the email service's delivery/bounce report. The handler
 verifies ``X-Email-Signature`` — HMAC-SHA256 over the raw request body under the
 ``email_webhook_signing_secret`` (R-INT-12) — and rejects a missing/invalid signature with
-``401`` problem+json. A valid body is mapped (``email_event_from_json``; a malformed event
-→ ``422``) and applied via ``service.email.apply_delivery_event``: no matching row → ``404``,
-otherwise ``200 {"status":"ok"}`` (idempotent). Each delivery event is logged under the
-**original** trace id the event carries back, under the request's fresh trace
-(P-ADR-007).
+``401`` problem+json. With no signing secret configured it fails closed (``401`` + an error
+log) rather than verifying against an empty key (R-SEC-1). A body that is not valid JSON or
+not a JSON object is ``400``; a JSON object that maps to no event is ``422``. The event is
+applied via ``service.email.apply_delivery_event``: no matching row → ``404``, otherwise
+``200 {"status":"ok"}`` (idempotent). Each delivery event is logged under the **original**
+trace id the event carries back, under the request's fresh trace (P-ADR-007).
 """
 
 import hashlib
@@ -27,8 +28,12 @@ logger = logging.getLogger("app.api")
 
 
 def _verify_signature(body: bytes, signature: str | None, secret: str) -> bool:
-    """Constant-time check of ``signature`` against HMAC-SHA256(body) under ``secret``."""
-    if not signature:
+    """Constant-time check of ``signature`` against HMAC-SHA256(body) under ``secret``.
+
+    An empty ``secret`` (or a missing signature) never verifies — the webhook must not
+    authenticate against an empty key.
+    """
+    if not signature or not secret:
         return False
     expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature)
@@ -44,6 +49,23 @@ def create_email_webhook_router(settings: Settings) -> APIRouter:
         signature = request.headers.get("X-Email-Signature")
         secret = settings.email_webhook_signing_secret.get_secret_value()
 
+        # Fail closed (R-SEC-1): with no signing secret configured we cannot authenticate
+        # any event, so reject it — never verify against an empty key.
+        if not secret:
+            logger.error(
+                "email webhook received a delivery event with no signing secret configured",
+                extra={"layer": "api", "event": "delivery_event", "route": request.url.path},
+            )
+            return JSONResponse(
+                status_code=401,
+                media_type="application/problem+json",
+                content={
+                    "status": 401,
+                    "title": "webhook not configured",
+                    "traceId": current_trace_id(),
+                },
+            )
+
         if not _verify_signature(body, signature, secret):
             return JSONResponse(
                 status_code=401,
@@ -57,6 +79,21 @@ def create_email_webhook_router(settings: Settings) -> APIRouter:
 
         try:
             data = json.loads(body)
+        except json.JSONDecodeError:
+            return JSONResponse(
+                status_code=400,
+                media_type="application/problem+json",
+                content={"status": 400, "title": "malformed JSON body"},
+            )
+
+        if not isinstance(data, dict):
+            return JSONResponse(
+                status_code=400,
+                media_type="application/problem+json",
+                content={"status": 400, "title": "request body must be a JSON object"},
+            )
+
+        try:
             event = email_event_from_json(data)
         except ValueError as exc:
             return JSONResponse(

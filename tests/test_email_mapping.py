@@ -26,10 +26,11 @@ from app.canonical import (
 )
 from app.mapping import email_service as mapping
 
-# 09:00 UTC on 2026-12-01 (a Tuesday). Amsterdam is CET (UTC+1) in December, so the body
-# renders 10:00 while the .ics keeps the UTC instant.
-START = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-END = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
+# The EX-EMAIL-1 demo slot "Monday 1 December, 09:00" in Europe/Amsterdam (also the slot
+# the screens show). Amsterdam is CET (UTC+1) in December, so 09:00 local is 08:00 UTC:
+# the body renders "Monday 1 December at 09:00" while the .ics keeps the UTC instant.
+START = datetime(2025, 12, 1, 8, 0, tzinfo=UTC)
+END = datetime(2025, 12, 1, 8, 30, tzinfo=UTC)
 REFERENCE = "APT-0001"
 TIMEZONE = "Europe/Amsterdam"
 BUSINESS_PHONE = "01234 567890"
@@ -67,10 +68,10 @@ def test_ac1_confirmation_email_matches_ex_email_1():
     assert email.to == "customer@example.com"
     assert email.subject == "Your appointment is confirmed"
     assert email.text_body == (
-        "Your appointment is on Tuesday 1 December at 10:00. Reference APT-0001."
+        "Your appointment is on Monday 1 December at 09:00. Reference APT-0001."
     )
     assert email.html_body == (
-        "<p>Your appointment is on Tuesday 1 December at <b>10:00</b>. Reference APT-0001.</p>"
+        "<p>Your appointment is on Monday 1 December at <b>09:00</b>. Reference APT-0001.</p>"
     )
     assert email.attachment is not None
     assert email.attachment.name == "appointment.ics"
@@ -80,17 +81,17 @@ def test_ac1_confirmation_email_matches_ex_email_1():
 
 @pytest.mark.req("EX-EMAIL-1")
 def test_ac1_start_time_rendered_in_business_timezone():
-    # 09:00 UTC is 10:00 in Amsterdam (CET, winter): the body must show the local time, the
+    # 08:00 UTC is 09:00 in Amsterdam (CET, winter): the body must show the local time, the
     # HTML wraps the time in <b>, and the raw UTC time must not leak into the body.
     email = mapping.to_confirmation_email(
         appointment=_appointment(),
         timezone=TIMEZONE,
         business_phone=BUSINESS_PHONE,
     )
-    assert " at 10:00." in email.text_body
-    assert "<b>10:00</b>" in email.html_body
-    assert "09:00" not in email.text_body
-    assert "09:00" not in email.html_body
+    assert " at 09:00." in email.text_body
+    assert "<b>09:00</b>" in email.html_body
+    assert "08:00" not in email.text_body
+    assert "08:00" not in email.html_body
 
 
 @pytest.mark.req("EX-EMAIL-1")
@@ -111,8 +112,8 @@ def test_ac2_ics_attachment_content_and_utc_times():
     assert "END:VEVENT" in content
     assert "UID:APT-0001" in content
     # The .ics carries the UTC instant, never the business-local rendering.
-    assert "DTSTART:20261201T090000Z" in content
-    assert "DTEND:20261201T093000Z" in content
+    assert "DTSTART:20251201T080000Z" in content
+    assert "DTEND:20251201T083000Z" in content
     assert "SUMMARY:Appointment" in content
     # DESCRIPTION carries the reference and the change/cancel phone line.
     assert "APT-0001" in content

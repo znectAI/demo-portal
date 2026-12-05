@@ -124,6 +124,27 @@ def test_ac5_missing_signature_401(applied_migrations):
 
 
 @pytest.mark.req("P4")
+def test_unset_secret_fails_closed_rejects_empty_key_signed_request(applied_migrations, caplog):
+    # With no signing secret configured the webhook must fail closed: even a request that
+    # is a valid HMAC under an empty key is rejected (401) and logged, never authenticated.
+    with TestClient(create_app(Settings(database_url=applied_migrations))) as client:
+        with caplog.at_level(logging.ERROR):
+            body = json.dumps({"trace_id": TRACE_ORIGINAL, "type": "delivered"}).encode()
+            response = client.post(
+                "/email/webhook",
+                content=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Email-Signature": _sign(body, secret=""),
+                },
+            )
+
+    assert response.status_code == 401
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert any("no signing secret configured" in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.req("P4")
 def test_ac5_bounce_marks_failed_and_keeps_trace_id(applied_migrations):
     row = _seed_sent(applied_migrations)
 
@@ -208,6 +229,40 @@ def test_ac6_unknown_type_422(applied_migrations):
         response = _post(client, {"trace_id": TRACE_ORIGINAL, "type": "opened"})
 
     assert response.status_code == 422
+
+
+@pytest.mark.req("P4")
+def test_malformed_json_body_400(applied_migrations):
+    body = b"{not valid json"
+    with TestClient(create_app(_settings(applied_migrations))) as client:
+        response = client.post(
+            "/email/webhook",
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Email-Signature": _sign(body),
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
+
+
+@pytest.mark.req("P4")
+def test_non_object_json_body_400(applied_migrations):
+    body = json.dumps(["trace_id", "type"]).encode()
+    with TestClient(create_app(_settings(applied_migrations))) as client:
+        response = client.post(
+            "/email/webhook",
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Email-Signature": _sign(body),
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/problem+json")
 
 
 @pytest.mark.req("P-ADR-007")
@@ -302,3 +357,19 @@ def test_s4_apply_delivery_event_prefers_matching_recipient(applied_migrations):
     }
     assert rows["bob@example.com"].status == EmailLogStatus.FAILED
     assert rows["jane@example.com"].status == EmailLogStatus.SENT
+
+
+def test_s4_apply_delivery_event_recipient_no_match_unknown(applied_migrations):
+    # A bounce whose recipient matches no row under the trace id must not be applied to an
+    # unrelated row (rows[0]): report "unknown" and leave every row unchanged.
+    _seed_sent(applied_migrations, recipient="jane@example.com")
+    event = EmailDeliveryEvent(
+        trace_id=TRACE_ORIGINAL,
+        status=EmailDeliveryStatus.BOUNCED,
+        recipient="nobody@example.com",
+    )
+
+    assert email_service.apply_delivery_event(applied_migrations, event) == "unknown"
+    rows = email_log.find_by_trace_id(applied_migrations, TRACE_ORIGINAL)
+    assert len(rows) == 1
+    assert rows[0].status == EmailLogStatus.SENT
