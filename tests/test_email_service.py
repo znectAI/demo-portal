@@ -19,10 +19,10 @@ import json
 import httpx
 import pytest
 import sqlalchemy as sa
+from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
 
 from app.canonical import EmailLogStatus
 from app.integrations import senders
-from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
 from app.repository import tables
 
 # Placeholder, not a credential: a neutral constant keeps a literal away from a keyword-named
