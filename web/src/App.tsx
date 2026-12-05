@@ -2,6 +2,7 @@ import Box from "@mui/material/Box";
 import { Outlet, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "./components/RequireAuth";
 import { ScreenPlaceholder } from "./components/ScreenPlaceholder";
+import { BookingDetails } from "./screens/BookingDetails";
 import { OwnerLogin } from "./screens/OwnerLogin";
 import { SlotList } from "./screens/SlotList";
 
@@ -23,7 +24,7 @@ export default function App(): JSX.Element {
     <Routes>
       {/* Public portal (anonymous) */}
       <Route path="/" element={<SlotList />} />
-      <Route path="/book/details" element={<ScreenPlaceholder title="Your details" />} />
+      <Route path="/book/details" element={<BookingDetails />} />
       <Route path="/book/review" element={<ScreenPlaceholder title="Check and confirm" />} />
       <Route path="/book/done" element={<ScreenPlaceholder title="You're booked" />} />
       <Route path="/privacy" element={<ScreenPlaceholder title="Privacy notice" />} />
