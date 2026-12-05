@@ -1,7 +1,8 @@
 """SQLAlchemy Core schema for the repository layer (P-ADR-005 / persistence.yaml).
 
-The six tables mirror ``specs/architecture/persistence.yaml`` column-for-column and
-type-for-type (proved by ``tests/test_migrations.py``). Times are ``timestamptz`` and
+The six canonical tables mirror ``specs/architecture/persistence.yaml`` column-for-column
+and type-for-type (proved by ``tests/test_migrations.py``); ``outbox`` is the P-ADR-004
+platform infrastructure table, not a canonical entity. Times are ``timestamptz`` and
 stored in UTC (R-SRC-6); derived fields such as ``Appointment.reminder_due_time`` are
 never stored, so they have no column here. ``settings`` is a single-row table with no
 surrogate key. The INV-1 partial unique index on ``appointments.start_time WHERE
@@ -11,6 +12,7 @@ Only the repository imports the database libraries (P-ADR-006 rule 4).
 """
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 
 metadata = sa.MetaData()
 
@@ -86,6 +88,28 @@ audit_log = sa.Table(
     sa.Column("trace_id", sa.Text, nullable=True),
 )
 
+# P-ADR-004 outbox: platform infrastructure, not a canonical entity (persistence.yaml).
+# Rows are written in the domain transaction and drained (immediately, then by the
+# retry job) after commit; trace_id is carried on every row for P-ADR-007/X1.
+outbox = sa.Table(
+    "outbox",
+    metadata,
+    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column("channel", sa.Text, nullable=False),
+    sa.Column("idempotency_key", sa.Text, nullable=False),
+    sa.Column("status", sa.Text, nullable=False),
+    sa.Column("trace_id", sa.Text, nullable=False),
+    sa.Column("attempts", sa.Integer, nullable=False),
+    sa.Column("max_attempts", sa.Integer, nullable=False),
+    sa.Column("base_delay_seconds", sa.Integer, nullable=False),
+    sa.Column("cap_delay_seconds", sa.Integer, nullable=False),
+    sa.Column("payload", JSONB, nullable=False),
+    sa.Column("next_attempt_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
+    sa.Column("last_error", sa.Text, nullable=True),
+)
+
 # INV-1 (R-RULE-5): exactly one Booked appointment may hold a start time, so a slot is
 # unique only while its appointment is Booked; a Cancelled slot may be re-booked.
 sa.Index(
@@ -93,4 +117,11 @@ sa.Index(
     appointments.c.start_time,
     unique=True,
     postgresql_where=sa.text("status = 'Booked'"),
+)
+
+# The retry job's due-row lookup: pending rows due for (re)send, in next_attempt_at order.
+sa.Index(
+    "ix_outbox_status_next_attempt_at",
+    outbox.c.status,
+    outbox.c.next_attempt_at,
 )
