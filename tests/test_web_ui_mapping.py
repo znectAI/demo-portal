@@ -151,9 +151,7 @@ def test_ex_web_1_groups_across_local_days_ascending_and_pins_day_format():
 def test_ex_web_1_slots_parallel_to_sorted_times():
     # Slots given reverse-chronologically within one day: ``slots`` must follow the sorted
     # ``times`` by index (P1 hands ``slots[i]`` to the ``times[i]`` button).
-    later = _slot(
-        datetime(2026, 12, 1, 9, 0, tzinfo=UTC), datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
-    )
+    later = _slot(datetime(2026, 12, 1, 9, 0, tzinfo=UTC), datetime(2026, 12, 1, 9, 30, tzinfo=UTC))
     earlier = _slot(
         datetime(2026, 12, 1, 8, 0, tzinfo=UTC), datetime(2026, 12, 1, 8, 30, tzinfo=UTC)
     )
@@ -246,9 +244,7 @@ _REMINDER_OPTIONS = [
 def test_ex_web_7_booking_form():
     # EX-WEB-7's example datetimes are illustrative (08:00Z is 09:00 Amsterdam and 2026-12-01
     # is a Tuesday); this pins the real conversion: local, un-padded-day slotLabel + UTC slot.
-    slot = _slot(
-        datetime(2026, 12, 1, 8, 0, tzinfo=UTC), datetime(2026, 12, 1, 8, 30, tzinfo=UTC)
-    )
+    slot = _slot(datetime(2026, 12, 1, 8, 0, tzinfo=UTC), datetime(2026, 12, 1, 8, 30, tzinfo=UTC))
     view = to_booking_form_view(slot=slot, timezone="Europe/Amsterdam")
 
     assert view == {
