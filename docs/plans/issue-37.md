@@ -20,7 +20,7 @@ valid for S-001's tests: `email_api_base_url: str = ""`, `email_api_key: SecretS
 SecretStr("")`, `email_webhook_signing_secret: SecretStr = SecretStr("")`. `.env.example` gains
 the three safe placeholders.
 
-Mapping (`app/mapping/email.py`, imports `app.canonical` + stdlib `zoneinfo` only):
+Mapping (`app/mapping/email_service.py`, imports `app.canonical` + stdlib `zoneinfo` only):
 - `@dataclass(frozen=True) Attachment`: `name` ("appointment.ics"), `content_type`
   ("text/calendar"), `content` (VCALENDAR text).
 - `@dataclass(frozen=True) ConfirmationEmail`: `to`, `subject`, `text_body`, `html_body`,
@@ -75,7 +75,7 @@ Wiring (`app/main.py`): in `create_app`, add `include_router(create_email_webhoo
 base_url=r.email_api_base_url))`.
 
 ## Files to change
-- `app/mapping/email.py` — `Attachment`, `ConfirmationEmail`, `to_confirmation_email`, `EmailDeliveryStatus`, `EmailDeliveryEvent`, `email_event_from_json`
+- `app/mapping/email_service.py` — `Attachment`, `ConfirmationEmail`, `to_confirmation_email`, `EmailDeliveryStatus`, `EmailDeliveryEvent`, `email_event_from_json`
 - `app/repository/email_log.py` — `record_sent`, `record_failed`, `find_by_trace_id`, `mark_bounced`
 - `app/config.py` — three optional email/secret settings; `.env.example` — their safe placeholders
 - `app/integrations/email_service.py` — `EmailServiceSender` + `EMAIL_CHANNEL`
@@ -92,7 +92,7 @@ Diff lines: ~480
 - id: S1
   title: Confirmation mapping (EX-EMAIL-1) and .ics
   depends_on: []
-  files: [app/mapping/email.py]
+  files: [app/mapping/email_service.py]
   done_when: to_confirmation_email returns the exact subject/text/html and an .ics whose VEVENT
     carries the reference and UTC DTSTART/DTEND; email_event_from_json accepts a valid body.
 - id: S2
