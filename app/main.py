@@ -14,6 +14,7 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.api.auth import create_auth_router
 from app.api.email_webhook import create_email_webhook_router
 from app.api.health import create_health_router
 from app.config import Settings
@@ -83,7 +84,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     resolved = settings if settings is not None else Settings()
 
     app = FastAPI()
+    # The guard dependency (require_role) resolves ``Settings`` from here; routes keep
+    # the wiring in one place.
+    app.state.settings = resolved
     app.include_router(create_health_router(resolved))
+    app.include_router(create_auth_router(resolved), prefix="/ui/api")
     app.include_router(create_email_webhook_router(resolved))
 
     # S-005: the email channel's outbox sender (P3), under the provider API key/base URL.

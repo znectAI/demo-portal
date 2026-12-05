@@ -125,3 +125,18 @@ sa.Index(
     outbox.c.status,
     outbox.c.next_attempt_at,
 )
+
+# X3 server-side sessions (P-ADR-009): platform infrastructure, not a canonical entity.
+# The browser holds only the opaque session id; the row stores its SHA-256 hex, the
+# account it belongs to, the CSRF token, and the creation/last-seen times for the
+# 8-hour idle and 7-day absolute limits.
+sessions = sa.Table(
+    "sessions",
+    metadata,
+    sa.Column("id_hash", sa.Text, primary_key=True),
+    sa.Column("account_email", sa.Text, nullable=False),
+    sa.Column("role", sa.Text, nullable=False),
+    sa.Column("csrf_token", sa.Text, nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("last_seen_at", sa.DateTime(timezone=True), nullable=False),
+)

@@ -1,10 +1,12 @@
 import Box from "@mui/material/Box";
 import { Outlet, Route, Routes } from "react-router-dom";
+import { RequireAuth } from "./components/RequireAuth";
 import { ScreenPlaceholder } from "./components/ScreenPlaceholder";
+import { OwnerLogin } from "./screens/OwnerLogin";
 
 /**
- * The owner surfaces share a layout shell (screens.md). Login enforcement and
- * O1's real content are S-007; here it only frames the placeholder screens.
+ * The owner surfaces share a layout shell (screens.md). The O1 login screen is
+ * public; the rest of `/owner` sits behind the auth guard (S-007).
  */
 function OwnerLayout(): JSX.Element {
   return (
@@ -14,7 +16,7 @@ function OwnerLayout(): JSX.Element {
   );
 }
 
-/** The nine screens plus the `*` 404, each a placeholder until its own story. */
+/** The nine screens plus the `*` 404; the owner surfaces are login-protected. */
 export default function App(): JSX.Element {
   return (
     <Routes>
@@ -25,10 +27,12 @@ export default function App(): JSX.Element {
       <Route path="/book/done" element={<ScreenPlaceholder title="You're booked" />} />
       <Route path="/privacy" element={<ScreenPlaceholder title="Privacy notice" />} />
 
-      {/* Owner surfaces under the /owner shell (login is S-007) */}
-      <Route path="/owner" element={<OwnerLayout />}>
+      {/* The O1 login screen is public; it grants entry to the guarded owner surfaces. */}
+      <Route path="/owner/login" element={<OwnerLogin />} />
+
+      {/* Owner surfaces behind the auth guard (P-ADR-009). */}
+      <Route path="/owner" element={<RequireAuth><OwnerLayout /></RequireAuth>}>
         <Route index element={<ScreenPlaceholder title="Settings" />} />
-        <Route path="login" element={<ScreenPlaceholder title="Owner login" />} />
         <Route path="privacy" element={<ScreenPlaceholder title="Privacy requests" />} />
         <Route
           path="google/callback"

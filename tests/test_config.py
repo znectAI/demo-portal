@@ -1,12 +1,17 @@
 """Tests for ``app/config.py`` — the X5 configuration and secrets pattern.
 
-Covers: one typed pydantic-settings ``Settings`` with required ``DATABASE_URL``,
-loaded once at start-up; a missing ``DATABASE_URL`` fails naming the setting and
-no ``TEST_DATABASE_URL`` fallback exists.
+Covers: one typed pydantic-settings ``Settings`` with required ``DATABASE_URL``
+and ``ENCRYPTION_KEY`` (the Fernet key for data-at-rest secrets), loaded once at
+start-up; a missing value fails naming the setting and no ``TEST_DATABASE_URL``
+fallback exists.
 """
+
+import base64
+import secrets
 
 import pydantic
 import pytest
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings
 
 from app.config import Settings
@@ -23,6 +28,23 @@ def test_settings_reads_database_url(monkeypatch):
     url = "postgresql+psycopg://tester@db.example:5432/app"
     monkeypatch.setenv("DATABASE_URL", url)
     assert Settings().database_url == url
+
+
+@pytest.mark.req("X5")
+def test_settings_reads_encryption_key_as_secret(monkeypatch):
+    key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+    monkeypatch.setenv("ENCRYPTION_KEY", key)
+    settings = Settings(database_url="postgresql+psycopg://tester@db.example:5432/app")
+    assert isinstance(settings.encryption_key, SecretStr)
+    assert settings.encryption_key.get_secret_value() == key
+
+
+@pytest.mark.req("X5")
+def test_missing_encryption_key_fails_naming_setting(monkeypatch):
+    monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
+    with pytest.raises(pydantic.ValidationError) as exc_info:
+        Settings(database_url="postgresql+psycopg://tester@db.example:5432/app")
+    assert "encryption_key" in str(exc_info.value)
 
 
 @pytest.mark.req("X5")
