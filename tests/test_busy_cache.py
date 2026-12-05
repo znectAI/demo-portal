@@ -10,9 +10,9 @@ from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from app.service.busy_cache import BUSY_CACHE_TTL, BusyInterval, BusyTimeCache, busy_cache
 
 from app.service import busy_cache as module
+from app.service.busy_cache import BUSY_CACHE_TTL, BusyInterval, BusyTimeCache, busy_cache
 
 NOW = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 INTERVAL = BusyInterval(

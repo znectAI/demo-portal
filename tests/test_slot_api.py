@@ -12,12 +12,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from app.service.busy_cache import BusyInterval, busy_cache
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
 from app.repository import tables
+from app.service.busy_cache import BusyInterval, busy_cache
 
 _PHONE = "01234 567890"
 _EMPTY_MESSAGE = "There are no free times in the next 30 days."

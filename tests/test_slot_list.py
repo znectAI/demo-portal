@@ -20,12 +20,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 import sqlalchemy as sa
-from app.service.busy_cache import BusyInterval
 from app.service.slot_list import SettingsNotFound, Slot
 
 from app.repository import settings as settings_repo
 from app.repository import tables
 from app.service import slot_list
+from app.service.busy_cache import BusyInterval
 
 AMSTERDAM = "Europe/Amsterdam"
 _TZ = ZoneInfo(AMSTERDAM)

@@ -9,6 +9,7 @@ instant in another zone — so each test also asserts the UTC offset is zero.
 from datetime import UTC, datetime, timedelta
 
 import pytest
+
 from app.service.times import local_to_utc
 
 AMSTERDAM = "Europe/Amsterdam"
