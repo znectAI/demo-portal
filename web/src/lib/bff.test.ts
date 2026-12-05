@@ -7,14 +7,18 @@
 // trace id). The global `fetch` is replaced by a recorder that captures the URL,
 // method, headers and body, so the tests exercise only the public
 // `bffGet`/`bffPost`/`newTraceparent` contract.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BFF_BASE, BffError, bffGet, bffPost, newTraceparent } from "./bff";
+import { setCsrfToken } from "./csrf";
 
 const HEX32 = /^[0-9a-f]{32}$/;
 const HEX16 = /^[0-9a-f]{16}$/;
 const HEX8 = /^[0-9a-f]{8}$/;
 const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/;
+
+// Neutral name: a placeholder value, not credential-shaped.
+const CSRF_VALUE = "csrf-placeholder-value";
 
 interface CapturedCall {
   url: string;
@@ -113,6 +117,11 @@ async function expectBffError(promise: Promise<unknown>): Promise<BffError> {
   expect(error).toBeInstanceOf(BffError);
   return error as BffError;
 }
+
+beforeEach(() => {
+  // The CSRF store is a module variable shared across the tests in this file.
+  setCsrfToken("");
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -258,5 +267,32 @@ describe("BffError", () => {
     expect(error.status).toBe(0);
     expect(error.traceId).toBeUndefined();
     expect(error.reference).toBe(traceIdFrom(calls[0].headers["traceparent"]).slice(0, 8));
+  });
+});
+
+describe("CSRF token header", () => {
+  it("[NFR-8] bffPost sends X-CSRF-Token when a token is set", async () => {
+    setCsrfToken(CSRF_VALUE);
+
+    const { calls } = installFetch(() => responseOf(200, {}));
+    await bffPost<unknown>("/settings", { slotLengthMinutes: 45 });
+
+    expect(calls[0].headers["x-csrf-token"]).toBe(CSRF_VALUE);
+  });
+
+  it("[NFR-8] bffPost omits X-CSRF-Token when no token is set", async () => {
+    const { calls } = installFetch(() => responseOf(200, {}));
+    await bffPost<unknown>("/settings", { slotLengthMinutes: 45 });
+
+    expect(calls[0].headers["x-csrf-token"]).toBeUndefined();
+  });
+
+  it("[NFR-8] bffGet never sends X-CSRF-Token", async () => {
+    setCsrfToken(CSRF_VALUE);
+
+    const { calls } = installFetch(() => responseOf(200, {}));
+    await bffGet<unknown>("/settings");
+
+    expect(calls[0].headers["x-csrf-token"]).toBeUndefined();
   });
 });
