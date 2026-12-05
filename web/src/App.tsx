@@ -3,6 +3,7 @@ import { Outlet, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "./components/RequireAuth";
 import { ScreenPlaceholder } from "./components/ScreenPlaceholder";
 import { OwnerLogin } from "./screens/OwnerLogin";
+import { SlotList } from "./screens/SlotList";
 
 /**
  * The owner surfaces share a layout shell (screens.md). The O1 login screen is
@@ -21,7 +22,7 @@ export default function App(): JSX.Element {
   return (
     <Routes>
       {/* Public portal (anonymous) */}
-      <Route path="/" element={<ScreenPlaceholder title="Book an appointment" />} />
+      <Route path="/" element={<SlotList />} />
       <Route path="/book/details" element={<ScreenPlaceholder title="Your details" />} />
       <Route path="/book/review" element={<ScreenPlaceholder title="Check and confirm" />} />
       <Route path="/book/done" element={<ScreenPlaceholder title="You're booked" />} />

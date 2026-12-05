@@ -1,0 +1,111 @@
+import { useEffect, useState } from "react";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Typography from "@mui/material/Typography";
+
+import { ErrorView } from "../components/ErrorView";
+import { BffError, bffGet } from "../lib/bff";
+
+/** The `/ui/api/slots` view model (EX-WEB-1 grouped days / EX-WEB-5 empty state). */
+interface SlotListView {
+  days: Array<{ date: string; times: string[] }>;
+  noSlots?: { message: string; businessPhone: string | null };
+}
+
+const LOADING_MESSAGE = "Finding free times…";
+const UNEXPECTED_MESSAGE = "Something went wrong. Please try again.";
+const TITLE = "Book an appointment";
+
+type ScreenState =
+  | { kind: "loading" }
+  | { kind: "error"; reference: string }
+  | { kind: "ready"; view: SlotListView };
+
+/** EX-WEB-5: the "no free times" message with the business phone. */
+function EmptyState(props: { message: string; businessPhone: string | null }): JSX.Element {
+  const { message, businessPhone } = props;
+  return (
+    <Typography component="p">
+      {businessPhone ? `${message} Please call ${businessPhone}` : message}
+    </Typography>
+  );
+}
+
+/** The grouped day/time grid: a heading per day, one button per offered time. */
+function SlotDays(props: { days: SlotListView["days"] }): JSX.Element {
+  return (
+    <>
+      {props.days.map((day) => (
+        <Box key={day.date} component="section">
+          <Typography component="h2" variant="h6">
+            {day.date}
+          </Typography>
+          {day.times.map((time) => (
+            <Button key={time} variant="outlined" aria-label={`${day.date}, ${time}`}>
+              {time}
+            </Button>
+          ))}
+        </Box>
+      ))}
+    </>
+  );
+}
+
+/**
+ * P1 "Pick a time" (screens.md): reads the offerable slot grid from
+ * `GET /ui/api/slots` and renders the grouped day/time buttons (EX-WEB-1), the
+ * loading message, the EX-WEB-5 empty state with the business phone, or the
+ * generic unexpected-error view (EX-WEB-21).
+ */
+export function SlotList(): JSX.Element {
+  const [state, setState] = useState<ScreenState>({ kind: "loading" });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    bffGet<SlotListView>("/slots")
+      .then((view) => {
+        if (!cancelled) setState({ kind: "ready", view });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setState({
+          kind: "error",
+          reference: error instanceof BffError ? error.reference : "",
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <Box component="main">
+      <Typography component="h1" variant="h4">
+        {TITLE}
+      </Typography>
+
+      {state.kind === "loading" ? (
+        <Typography component="p">{LOADING_MESSAGE}</Typography>
+      ) : null}
+
+      {state.kind === "error" ? (
+        <ErrorView
+          error={{ kind: "unexpected", reference: state.reference, message: UNEXPECTED_MESSAGE }}
+        />
+      ) : null}
+
+      {state.kind === "ready" && state.view.noSlots !== undefined ? (
+        <EmptyState
+          message={state.view.noSlots.message}
+          businessPhone={state.view.noSlots.businessPhone}
+        />
+      ) : null}
+
+      {state.kind === "ready" && state.view.noSlots === undefined ? (
+        <SlotDays days={state.view.days} />
+      ) : null}
+    </Box>
+  );
+}
