@@ -15,6 +15,9 @@ import sys
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
+
+from app.repository import tables
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -54,3 +57,18 @@ def applied_migrations() -> str:
             f"alembic upgrade head failed\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
     return env["DATABASE_URL"]
+
+
+@pytest.fixture
+def clean_auth_tables(applied_migrations: str) -> None:
+    """Empty the owner-auth tables (owner_account, sessions, audit_log) before a test.
+
+    S-007's repository, service, api and CLI tests make global queries, so each test
+    starts from an empty account/session/audit state.
+    """
+    with sa.create_engine(applied_migrations).connect() as conn:
+        with conn.begin():
+            conn.execute(sa.delete(tables.sessions))
+            conn.execute(sa.delete(tables.audit_log))
+            conn.execute(sa.delete(tables.owner_account))
+    yield
