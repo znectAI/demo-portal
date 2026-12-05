@@ -89,7 +89,7 @@ Web — under `web/src`:
 - `requirements.txt` — add `argon2-cffi`, `pyotp`, `segno` (X3 binding).
 - `app/repository/db.py` — add the `transaction(database_url)` context manager.
 - `app/repository/tables.py` — add the `sessions` table (platform infra, not in persistence.yaml).
-- `migrations/versions/0002_sessions.py` — create `sessions`.
+- `migrations/versions/0003_sessions.py` — `revision="0003"`, `down_revision="0002"` (after S-004's outbox migration); create `sessions`.
 - `app/repository/owners.py`, `app/repository/sessions.py`, `app/repository/audit.py` — as above.
 - `app/service/owner_auth.py` — login, create_owner, session validation, hashing/TOTP.
 - `app/api/auth.py` — login/session routes + `require_role`.
@@ -112,7 +112,7 @@ Diff lines: ~560
   title: Sessions table, migrations and repository write path
   depends_on: []
   files: [requirements.txt, app/repository/db.py, app/repository/tables.py,
-          migrations/versions/0002_sessions.py, app/repository/owners.py,
+          migrations/versions/0003_sessions.py, app/repository/owners.py,
           app/repository/sessions.py, app/repository/audit.py]
   done_when: alembic upgrade head creates `sessions`; owner insert/load, session
     create/load/touch, and audit insert (occurred_at + trace_id filled) pass against Postgres.
