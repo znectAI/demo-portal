@@ -13,7 +13,6 @@ renders "15 minutes before" / "1 hour before" / "24 hours before" / "No reminder
 from datetime import UTC, datetime
 
 import pytest
-from app.mapping.google_calendar import to_google_event
 
 from app.canonical import (
     Appointment,
@@ -22,6 +21,7 @@ from app.canonical import (
     ReminderChoice,
     ReminderStatus,
 )
+from app.mapping.google_calendar import to_google_event
 
 REFERENCE = "APT-0001"
 START = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
