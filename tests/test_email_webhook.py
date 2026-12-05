@@ -79,13 +79,14 @@ def _seed_sent(
     trace_id: str = TRACE_ORIGINAL,
     recipient: str = "jane@example.com",
     reference: str = "APT-0001",
+    scheduled_time=SCHEDULED,
 ):
     return email_log.record_sent(
         url,
         type=EmailLogType.CONFIRMATION,
         appointment_reference=reference,
         recipient=recipient,
-        scheduled_time=SCHEDULED,
+        scheduled_time=scheduled_time,
         trace_id=trace_id,
         now=NOW,
     )
