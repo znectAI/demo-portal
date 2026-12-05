@@ -262,3 +262,54 @@ def test_mark_failed_sets_status_failed(applied_migrations):
     row = _load(applied_migrations, row_id)
     assert row["status"] == "failed"
     assert row["last_error"] == "rejected"
+
+
+def test_mark_retry_noop_on_sent_row(applied_migrations):
+    """Guard: mark_retry cannot regress a row an overlapping process already sent."""
+    row_id = _insert(applied_migrations, now=NOW)
+    outbox.mark_sent(applied_migrations, row_id, sent_at=NOW + timedelta(seconds=1))
+
+    outbox.mark_retry(
+        applied_migrations,
+        row_id,
+        attempts=1,
+        next_attempt_at=NOW + timedelta(seconds=60),
+        last_error="late temporary failure",
+    )
+
+    row = _load(applied_migrations, row_id)
+    assert row["status"] == "sent"
+    assert row["attempts"] == 0
+    assert row["last_error"] is None
+    assert row["sent_at"] == NOW + timedelta(seconds=1)
+
+
+def test_mark_failed_noop_on_sent_row(applied_migrations):
+    """Guard: mark_failed cannot overwrite a row an overlapping process already sent."""
+    row_id = _insert(applied_migrations, now=NOW)
+    outbox.mark_sent(applied_migrations, row_id, sent_at=NOW + timedelta(seconds=1))
+
+    outbox.mark_failed(applied_migrations, row_id, last_error="rejected after all")
+
+    row = _load(applied_migrations, row_id)
+    assert row["status"] == "sent"
+    assert row["last_error"] is None
+
+
+def test_mark_retry_noop_on_failed_row(applied_migrations):
+    """Guard: mark_retry cannot resurrect a row an overlapping run already failed."""
+    row_id = _insert(applied_migrations, now=NOW)
+    outbox.mark_failed(applied_migrations, row_id, last_error="rejected")
+
+    outbox.mark_retry(
+        applied_migrations,
+        row_id,
+        attempts=5,
+        next_attempt_at=NOW + timedelta(seconds=60),
+        last_error="late temporary failure",
+    )
+
+    row = _load(applied_migrations, row_id)
+    assert row["status"] == "failed"
+    assert row["attempts"] == 0
+    assert row["last_error"] == "rejected"

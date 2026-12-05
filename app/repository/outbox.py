@@ -148,11 +148,18 @@ def load_by_ids(database_url: str, ids: Sequence[int]) -> list[OutboxRow]:
 
 
 def _update(database_url: str, row_id: int, **values: Any) -> None:
-    """Apply one row update in its own committed transaction."""
+    """Apply one row update in its own committed transaction.
+
+    The ``WHERE status = 'pending'`` guard (P-ADR-004) means a transition only touches
+    a still-pending row, so an overlapping send/retry cannot overwrite a row another
+    process already sent or failed.
+    """
     with engine(database_url).connect() as conn:
         with conn.begin():
             conn.execute(
-                sa.update(tables.outbox).where(tables.outbox.c.id == row_id).values(**values)
+                sa.update(tables.outbox)
+                .where(tables.outbox.c.id == row_id, _pending_only())
+                .values(**values)
             )
 
 

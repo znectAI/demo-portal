@@ -281,6 +281,66 @@ def test_exhausted_row_marked_failed(applied_migrations):
     assert row["last_error"] == "still down"
 
 
+@pytest.mark.req("P-ADR-004")
+def test_unexpected_sender_error_is_retryable(applied_migrations):
+    """A non-integration sender error (a bug) is a temporary failure, not a crash.
+
+    ``send_now`` must not raise; the row is rescheduled with the normal backoff and the
+    error is stored masked (ADR-002), exactly like a ``TemporaryFailure``.
+    """
+    sender = _FailingSender(ValueError, "sender blew up: jane@example.com")
+    jobs.register_sender("email-unexpected", sender)
+    row_id = _insert(
+        applied_migrations,
+        channel="email-unexpected",
+        idempotency_key="unexpected-1",
+        now=NOW,
+        trace_id=TRACE_SEND,
+    )
+
+    jobs.send_now(applied_migrations, NOW, [row_id])  # must not raise
+
+    row = _load(applied_migrations, row_id)
+    assert row["status"] == "pending"
+    assert row["attempts"] == 1
+    assert row["next_attempt_at"] == NOW + timedelta(seconds=60)
+    assert "jane@example.com" not in row["last_error"]
+    assert "***@***" in row["last_error"]
+
+
+@pytest.mark.req("P7")
+def test_unexpected_sender_error_does_not_abort_batch(applied_migrations):
+    """One bad row (an unexpected error) never aborts run()'s drain of the rest."""
+    bad = _FailingSender(senders.IntegrationError, "base integration failure")
+    jobs.register_sender("email-bad", bad)
+    good = _Sender()
+    jobs.register_sender("email-good", good)
+
+    bad_id = _insert(
+        applied_migrations,
+        channel="email-bad",
+        idempotency_key="bad",
+        now=NOW,
+        trace_id=TRACE_SEND,
+    )
+    good_id = _insert(
+        applied_migrations,
+        channel="email-good",
+        idempotency_key="good",
+        now=NOW,
+        trace_id=TRACE_RETRY,
+    )
+
+    result = jobs.run(applied_migrations, NOW, limit=100)
+
+    assert _load(applied_migrations, bad_id)["status"] == "pending"
+    assert _load(applied_migrations, good_id)["status"] == "sent"
+    assert len(good.calls) == 1
+    assert result.dispatched == 2
+    assert result.sent == 1
+    assert result.retried == 1
+
+
 @pytest.mark.req("P-ADR-007")
 @pytest.mark.req("X1")
 def test_send_restores_row_trace_id(applied_migrations):
