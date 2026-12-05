@@ -6,10 +6,12 @@ is built lazily — importing this module never touches the network — and
 reports ``False`` on any connection error.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import cache
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 # The readiness probe must fail fast rather than hang on an unreachable host.
 _CONNECT_TIMEOUT_SECONDS = 2
@@ -34,3 +36,16 @@ def ping(database_url: str) -> bool:
         return True
     except Exception:
         return False
+
+
+@contextmanager
+def transaction(database_url: str) -> Iterator[Connection]:
+    """Run a unit of work in one transaction, committing only on success.
+
+    Yields the open connection so repository write functions can run their
+    statements inside the caller's transaction; the block commits when it exits
+    normally and rolls everything back when it raises.
+    """
+    with engine(database_url).connect() as conn:
+        with conn.begin():
+            yield conn
