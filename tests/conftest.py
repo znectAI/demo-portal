@@ -1,19 +1,26 @@
-"""Shared test configuration for the S-001 backend skeleton.
+"""Shared test configuration.
 
-The skeleton requires ``DATABASE_URL`` (X5). Backend tests run against the real
-Postgres engine (constitution 17), so set a safe default here — the CI job's
-``test`` service provides the same URL. Individual tests may override it (via
-``monkeypatch``) or build a ``Settings`` with a different value.
+Backend tests run against the real Postgres engine (constitution 17), so set a safe
+default ``DATABASE_URL`` here — the CI job's ``test`` service provides the same URL.
+Individual tests may override it (via ``monkeypatch``) or build a ``Settings`` with a
+different value.
+
+``applied_migrations`` (S-003) runs ``alembic upgrade head`` once per session against
+that URL, so the migration and repository-mapping tests exercise the migrated schema.
 """
 
 import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
-os.environ.setdefault(
-    "DATABASE_URL",
-    "postgresql+psycopg://postgres@localhost:5432/app_test",
-)
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+_DEFAULT_DATABASE_URL = "postgresql+psycopg://postgres@localhost:5432/app_test"
+
+os.environ.setdefault("DATABASE_URL", _DEFAULT_DATABASE_URL)
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -22,3 +29,28 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "req(id): acceptance criterion from docs/plans/issue-31.md this test proves",
     )
+
+
+@pytest.fixture(scope="session")
+def applied_migrations() -> str:
+    """Apply ``alembic upgrade head`` once, returning the ``DATABASE_URL`` used.
+
+    The migration entry point is ``alembic upgrade head`` (constitution 15); running it
+    as a subprocess exercises the same path an operator/CI would, with ``migrations/
+    env.py`` resolving the URL from ``app.config.Settings``.
+    """
+    env = os.environ.copy()
+    env.setdefault("DATABASE_URL", _DEFAULT_DATABASE_URL)
+
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=_REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"alembic upgrade head failed\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+    return env["DATABASE_URL"]
