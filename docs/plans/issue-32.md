@@ -127,7 +127,7 @@ Diff lines: ~500
 - NFR-10 — `bff.test.ts::[NFR-10] sends a fresh traceparent on each call` (mocked `fetch`; two
   calls differ) and `::[NFR-10] traceparent is valid W3C form`.
 - EX-WEB-21 — `bff.test.ts::[EX-WEB-21] maps a 500 traceId to an 8-character reference`
-  (`"4bf92f3577b34da6a3ce929d0e0e4736"` → `"4bf92f35"`); `App.test.tsx::[EX-WEB-21] render error
+  (`"4bf92f3577b34da6a3ce929d0e0e4736"` → `"4bf92f35"`); `App.test.tsx::[EX-WEB-21] render error <!-- pragma: allowlist secret -->
   shows the generic error view` (throwing child → `role="alert"`; `ErrorView` shows the reference).
 - screens.md — `App.test.tsx::[screens.md] routes render their placeholder` (nine paths + 404 via
   `MemoryRouter initialEntries`).

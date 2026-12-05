@@ -199,13 +199,13 @@ describe("bffPost", () => {
 
 describe("BffError", () => {
   it("[EX-WEB-21] maps a 500 traceId to its first 8 characters", async () => {
-    installFetch(() => responseOf(500, { traceId: "4bf92f3577b34da6a3ce929d0e0e4736" }));
+    installFetch(() => responseOf(500, { traceId: "4bf92f3577b34da6a3ce929d0e0e4736" })); // pragma: allowlist secret
 
     const error = await expectBffError(bffGet<unknown>("/slots"));
 
     expect(error).toBeInstanceOf(Error);
     expect(error.status).toBe(500);
-    expect(error.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
+    expect(error.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736"); // pragma: allowlist secret
     expect(error.reference).toBe("4bf92f35");
     expect(error.fieldErrors).toEqual({});
   });
@@ -213,7 +213,7 @@ describe("BffError", () => {
   it("[EX-WEB-21] parses problem+json fieldErrors", async () => {
     installFetch(() =>
       responseOf(422, {
-        traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+        traceId: "4bf92f3577b34da6a3ce929d0e0e4736", // pragma: allowlist secret
         fieldErrors: { name: "Enter a name.", email: "Enter a valid email." },
       }),
     );
