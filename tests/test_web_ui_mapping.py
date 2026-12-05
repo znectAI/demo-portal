@@ -12,9 +12,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.mapping.web_ui import to_login_error_view, to_slot_list_view
+from app.mapping.web_ui import (
+    to_booking_form_view,
+    to_field_errors_view,
+    to_login_error_view,
+    to_slot_list_view,
+)
 
 TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"  # pragma: allowlist secret
+
+# EX-WEB-6's exact field-error messages, shared with the web client (S-009).
+_NAME_MESSAGE = "Enter a name of 2 to 100 characters."
+_EMAIL_MESSAGE = "Enter a valid email address, like name@example.com."
+_NOTE_MESSAGE = "Keep the note to 500 characters or fewer."
 
 
 @pytest.mark.req("EX-WEB-13")
@@ -84,7 +94,18 @@ def test_ex_web_1_groups_by_local_day_and_renders_local_hhmm():
     )
     view = to_slot_list_view([first, second], timezone="Europe/Amsterdam")
 
-    assert view == {"days": [{"date": "Tuesday 1 December", "times": ["09:00", "09:30"]}]}
+    assert view == {
+        "days": [
+            {
+                "date": "Tuesday 1 December",
+                "times": ["09:00", "09:30"],
+                "slots": [
+                    {"start": "2026-12-01T08:00:00Z", "end": "2026-12-01T08:30:00Z"},
+                    {"start": "2026-12-01T08:30:00Z", "end": "2026-12-01T09:00:00Z"},
+                ],
+            }
+        ]
+    }
     assert "noSlots" not in view
 
 
@@ -106,12 +127,44 @@ def test_ex_web_1_groups_across_local_days_ascending_and_pins_day_format():
 
     assert view == {
         "days": [
-            {"date": "Tuesday 1 December", "times": ["09:00"]},
-            {"date": "Wednesday 2 December", "times": ["09:00"]},
-            {"date": "Friday 25 December", "times": ["11:00"]},
+            {
+                "date": "Tuesday 1 December",
+                "times": ["09:00"],
+                "slots": [{"start": "2026-12-01T08:00:00Z", "end": "2026-12-01T08:30:00Z"}],
+            },
+            {
+                "date": "Wednesday 2 December",
+                "times": ["09:00"],
+                "slots": [{"start": "2026-12-02T08:00:00Z", "end": "2026-12-02T08:30:00Z"}],
+            },
+            {
+                "date": "Friday 25 December",
+                "times": ["11:00"],
+                "slots": [{"start": "2026-12-25T10:00:00Z", "end": "2026-12-25T10:30:00Z"}],
+            },
         ]
     }
     assert "noSlots" not in view
+
+
+@pytest.mark.req("EX-WEB-1")
+def test_ex_web_1_slots_parallel_to_sorted_times():
+    # Slots given reverse-chronologically within one day: ``slots`` must follow the sorted
+    # ``times`` by index (P1 hands ``slots[i]`` to the ``times[i]`` button).
+    later = _slot(
+        datetime(2026, 12, 1, 9, 0, tzinfo=UTC), datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
+    )
+    earlier = _slot(
+        datetime(2026, 12, 1, 8, 0, tzinfo=UTC), datetime(2026, 12, 1, 8, 30, tzinfo=UTC)
+    )
+    view = to_slot_list_view([later, earlier], timezone="Europe/Amsterdam")
+
+    day = view["days"][0]
+    assert day["times"] == ["09:00", "10:00"]
+    assert day["slots"] == [
+        {"start": "2026-12-01T08:00:00Z", "end": "2026-12-01T08:30:00Z"},
+        {"start": "2026-12-01T09:00:00Z", "end": "2026-12-01T09:30:00Z"},
+    ]
 
 
 @pytest.mark.req("EX-WEB-5")
@@ -133,3 +186,91 @@ def test_ac11_empty_state_message_and_phone():
         "message": "There are no free times in the next 30 days.",
         "businessPhone": "01234 567890",
     }
+
+
+# ----------------------------------------------------------------- to_field_errors_view (EX-WEB-6)
+
+
+@pytest.mark.req("UC-001.AC6", "EX-WEB-6")
+def test_ex_web_6_field_errors():
+    # The three-field example maps byte-for-byte: canonical (field, code) → the form's field
+    # name and EX-WEB-6's exact message.
+    view = to_field_errors_view(
+        [
+            {"field": "customer_name", "code": "length"},
+            {"field": "customer_email", "code": "invalid_email"},
+            {"field": "note", "code": "too_long"},
+        ]
+    )
+    assert view == {
+        "fieldErrors": {
+            "name": _NAME_MESSAGE,
+            "email": _EMAIL_MESSAGE,
+            "note": _NOTE_MESSAGE,
+        }
+    }
+
+
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_skips_unknown_field_code_pairs():
+    # Only the three defined (field, code) pairs map; every other pair is dropped.
+    view = to_field_errors_view(
+        [
+            {"field": "customer_name", "code": "too_long"},
+            {"field": "customer_email", "code": "length"},
+            {"field": "note", "code": "length"},
+            {"field": "bogus", "code": "length"},
+            {"field": "customer_name", "code": "invalid_email"},
+        ]
+    )
+    assert view == {"fieldErrors": {}}
+
+
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_empty_errors():
+    assert to_field_errors_view([]) == {"fieldErrors": {}}
+
+
+# ----------------------------------------------------------------- to_booking_form_view (EX-WEB-7)
+
+
+_REMINDER_OPTIONS = [
+    {"value": "15_min", "label": "15 minutes before", "default": True},
+    {"value": "1_hour", "label": "1 hour before", "default": False},
+    {"value": "24_hours", "label": "24 hours before", "default": False},
+    {"value": "none", "label": "No reminder", "default": False},
+]
+
+
+@pytest.mark.req("EX-WEB-7")
+def test_ex_web_7_booking_form():
+    # EX-WEB-7's example datetimes are illustrative (08:00Z is 09:00 Amsterdam and 2026-12-01
+    # is a Tuesday); this pins the real conversion: local, un-padded-day slotLabel + UTC slot.
+    slot = _slot(
+        datetime(2026, 12, 1, 8, 0, tzinfo=UTC), datetime(2026, 12, 1, 8, 30, tzinfo=UTC)
+    )
+    view = to_booking_form_view(slot=slot, timezone="Europe/Amsterdam")
+
+    assert view == {
+        "slot": "2026-12-01T08:00:00Z",
+        "slotLabel": "Tuesday 1 December, 09:00",
+        "noteMaxLength": 500,
+        "reminderOptions": _REMINDER_OPTIONS,
+        "privacyNoticeUrl": "/privacy",
+    }
+
+
+@pytest.mark.req("EX-WEB-7")
+def test_ex_web_7_booking_form_slot_stays_utc_and_label_is_local():
+    # ``slot`` stays the UTC instant regardless of the business time zone; only the label
+    # follows the time zone (Amsterdam is UTC+1 in December).
+    slot = _slot(
+        datetime(2026, 12, 25, 10, 0, tzinfo=UTC), datetime(2026, 12, 25, 10, 30, tzinfo=UTC)
+    )
+    view = to_booking_form_view(slot=slot, timezone="Europe/Amsterdam")
+
+    assert view["slot"] == "2026-12-25T10:00:00Z"
+    assert view["slotLabel"] == "Friday 25 December, 11:00"
+    assert view["noteMaxLength"] == 500
+    assert view["reminderOptions"] == _REMINDER_OPTIONS
+    assert view["privacyNoticeUrl"] == "/privacy"
