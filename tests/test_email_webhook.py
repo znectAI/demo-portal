@@ -19,13 +19,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from app.mapping.email_service import EmailDeliveryEvent, EmailDeliveryStatus
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.canonical import EmailLogStatus, EmailLogType
 from app.config import Settings
 from app.main import create_app
+from app.mapping.email_service import EmailDeliveryEvent, EmailDeliveryStatus
 from app.repository import email_log, tables
 from app.service import email as email_service
 
