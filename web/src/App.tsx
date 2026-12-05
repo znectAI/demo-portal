@@ -3,6 +3,7 @@ import { Outlet, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "./components/RequireAuth";
 import { ScreenPlaceholder } from "./components/ScreenPlaceholder";
 import { OwnerLogin } from "./screens/OwnerLogin";
+import { OwnerSettings } from "./screens/OwnerSettings";
 import { SlotList } from "./screens/SlotList";
 
 /**
@@ -33,7 +34,7 @@ export default function App(): JSX.Element {
 
       {/* Owner surfaces behind the auth guard (P-ADR-009). */}
       <Route path="/owner" element={<RequireAuth><OwnerLayout /></RequireAuth>}>
-        <Route index element={<ScreenPlaceholder title="Settings" />} />
+        <Route index element={<OwnerSettings />} />
         <Route path="privacy" element={<ScreenPlaceholder title="Privacy requests" />} />
         <Route
           path="google/callback"
