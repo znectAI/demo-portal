@@ -59,8 +59,6 @@ def test_ex_web_15_session_expired():
     assert to_login_error_view("session_expired") == {
         "error": {
             "kind": "sessionExpired",
-            "message": (
-                "You were logged out after 8 hours without activity. Please log in again."
-            ),
+            "message": ("You were logged out after 8 hours without activity. Please log in again."),
         }
     }
