@@ -1,0 +1,259 @@
+"""Google Calendar client (httpx): OAuth token exchange, free/busy reads, event sender.
+
+Outbound (P3) event creation runs through the outbox: ``GoogleCalendarEventSender``
+de-duplicates by listing events that carry the ``portalRef`` private extended property
+(the appointment reference, == the outbox idempotency key) and only then POSTs the event,
+so a retry never creates a second event (R-AC-8). Read-only (P1) ``freebusy`` POSTs the
+freeBusy query for one calendar under the bearer token and returns the parsed busy
+intervals. ``exchange_code``/``refresh_access_token`` perform the OAuth 2.0 token
+exchanges (R-INT-5).
+
+Only integrations imports ``httpx`` (P-ADR-006 rule 4). Errors reuse the sender contract's
+``TemporaryFailure`` (timeout/429/5xx/connection) and ``PermanentFailure`` (4xx or a missing
+envelope field), so the outbox retries or abandons identically to the email sender.
+"""
+
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+
+from app.integrations import senders
+
+GOOGLE_CALENDAR_CHANNEL = "google_calendar"
+GOOGLE_CALENDAR_BASE_URL = "https://www.googleapis.com/calendar/v3"
+GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_CALENDAR_SCOPES = [
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.freebusy",
+]
+
+
+@dataclass(frozen=True)
+class TokenSet:
+    """The OAuth response: the short-lived access token plus the stored refresh token."""
+
+    access_token: str
+    refresh_token: str | None = None
+    expires_in: int = 3600
+    token_type: str = "Bearer"
+
+
+@dataclass(frozen=True)
+class BusyInterval:
+    """One busy stretch of the calendar, in UTC."""
+
+    start: datetime
+    end: datetime
+
+
+def _call(
+    client: httpx.Client,
+    method: str,
+    url: str,
+    *,
+    context: str,
+    **kwargs: Any,
+) -> httpx.Response:
+    """Run one request and map transport/HTTP errors onto the sender contract.
+
+    2xx returns the response for the caller to parse; a definite 4xx raises
+    ``PermanentFailure``. A rate limit (429) is retryable rather than terminal —
+    Google may ask for a later attempt in ``Retry-After``, but the outbox has no
+    sender-supplied delay, so the normal capped exponential backoff (NFR-4) applies.
+    Likewise a timeout/connection error or any other non-2xx status raises
+    ``TemporaryFailure`` (worth a later retry).
+    """
+    try:
+        response = client.request(method, url, **kwargs)
+    except httpx.RequestError as exc:
+        raise senders.TemporaryFailure(f"{context}: {exc}") from exc
+
+    if response.status_code == 429:
+        raise senders.TemporaryFailure(f"{context} rate limited: HTTP 429")
+    if response.is_client_error:
+        raise senders.PermanentFailure(f"{context}: HTTP {response.status_code}")
+    if not response.is_success:
+        raise senders.TemporaryFailure(f"{context} unavailable: HTTP {response.status_code}")
+    return response
+
+
+def _owned_client(client: httpx.Client | None) -> AbstractContextManager[httpx.Client]:
+    """Yield ``client`` when supplied (left open), else a new client closed on exit.
+
+    The token-exchange and freebusy helpers accept a caller-owned ``httpx.Client`` (so
+    the Confirm re-check can impose its 3-second timeout); when the caller passes none,
+    the helper owns the default client and must close it rather than leak the socket.
+    """
+    if client is None:
+        return httpx.Client()
+    return nullcontext(client)
+
+
+def _parse_instant(value: str) -> datetime:
+    """Parse a Google instant (``…Z``) into an aware UTC datetime."""
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
+
+
+def _token_set(body: Mapping[str, Any]) -> TokenSet:
+    """Build a ``TokenSet`` from a 2xx token-endpoint body (refresh grant omits the key)."""
+    return TokenSet(
+        access_token=str(body["access_token"]),
+        refresh_token=body.get("refresh_token"),
+        expires_in=body.get("expires_in", 3600),
+        token_type=body.get("token_type", "Bearer"),
+    )
+
+
+def _exchange(*, client: httpx.Client, data: Mapping[str, str]) -> TokenSet:
+    response = _call(
+        client,
+        "POST",
+        GOOGLE_OAUTH_TOKEN_URL,
+        context="Google OAuth token exchange",
+        data=data,
+    )
+    return _token_set(response.json())
+
+
+def exchange_code(
+    *,
+    code: str,
+    redirect_uri: str,
+    client_id: str,
+    client_secret: str,
+    client: httpx.Client | None = None,
+) -> TokenSet:
+    """Exchange an authorization code for a ``TokenSet`` (R-INT-5)."""
+    with _owned_client(client) as owned:
+        return _exchange(
+            client=owned,
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "client_id": client_id,
+                "client_secret": client_secret,
+            },
+        )
+
+
+def refresh_access_token(
+    *,
+    refresh_token: str,
+    client_id: str,
+    client_secret: str,
+    client: httpx.Client | None = None,
+) -> TokenSet:
+    """Refresh an access token from a stored refresh token (R-INT-5).
+
+    A refresh grant yields no new refresh token, so ``TokenSet.refresh_token`` stays
+    ``None`` and the caller keeps the one it already holds.
+    """
+    with _owned_client(client) as owned:
+        return _exchange(
+            client=owned,
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": client_id,
+                "client_secret": client_secret,
+            },
+        )
+
+
+def freebusy(
+    *,
+    calendar_id: str,
+    access_token: str,
+    time_min: datetime,
+    time_max: datetime,
+    client: httpx.Client | None = None,
+) -> list[BusyInterval]:
+    """Read the calendar's busy intervals inside ``[time_min, time_max]`` (R-INT-3).
+
+    A missing calendar or ``busy`` list in the response reads as no intervals. The
+    caller supplies the ``httpx.Client`` so the synchronous Confirm re-check can impose
+    its 3-second timeout (R-INT-4); the 5-minute poll reuses the same client.
+    """
+    with _owned_client(client) as owned:
+        response = _call(
+            owned,
+            "POST",
+            f"{GOOGLE_CALENDAR_BASE_URL}/freeBusy",
+            context="Google Calendar freebusy",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={
+                "timeMin": time_min.astimezone(UTC).isoformat(),
+                "timeMax": time_max.astimezone(UTC).isoformat(),
+                "items": [{"id": calendar_id}],
+            },
+        )
+        calendars = response.json().get("calendars", {}) or {}
+        busy = (calendars.get(calendar_id) or {}).get("busy", []) or []
+        return [
+            BusyInterval(start=_parse_instant(item["start"]), end=_parse_instant(item["end"]))
+            for item in busy
+        ]
+
+
+class GoogleCalendarEventSender:
+    """Create one Google Calendar event per outbox payload, idempotently (P3)."""
+
+    def __init__(
+        self,
+        *,
+        get_access_token: Callable[[], str],
+        client: httpx.Client | None = None,
+    ) -> None:
+        self._get_access_token = get_access_token
+        self._client = client if client is not None else httpx.Client()
+
+    def send(
+        self,
+        *,
+        payload: Mapping[str, Any],
+        idempotency_key: str,
+        trace_id: str,
+    ) -> None:
+        """Deliver ``payload`` (``{"calendar_id", "event"}``); see module docstring.
+
+        ``idempotency_key`` is the appointment reference (== ``portalRef``) and is the
+        only de-duplication Google offers (no ``Idempotency-Key`` header): list first,
+        create only when nothing carries it (R-AC-8). ``trace_id`` is accepted for the
+        sender contract; Google takes no correlation header, so nothing is sent (CR-2).
+        """
+        calendar_id = payload.get("calendar_id")
+        if not calendar_id:
+            raise senders.PermanentFailure("google calendar payload is missing its 'calendar_id'")
+        event = payload.get("event")
+        if not isinstance(event, Mapping):
+            raise senders.PermanentFailure("google calendar payload is missing its 'event'")
+
+        token = self._get_access_token()
+        headers = {"Authorization": f"Bearer {token}"}
+        events_url = f"{GOOGLE_CALENDAR_BASE_URL}/calendars/{calendar_id}/events"
+
+        listed = _call(
+            self._client,
+            "GET",
+            events_url,
+            context="Google Calendar event list",
+            headers=headers,
+            params={"privateExtendedProperty": f"portalRef={idempotency_key}"},
+        )
+        if listed.json().get("items"):
+            return None  # already created on a prior attempt (R-AC-8)
+
+        _call(
+            self._client,
+            "POST",
+            events_url,
+            context="Google Calendar event create",
+            headers=headers,
+            json=event,
+        )
+        return None
