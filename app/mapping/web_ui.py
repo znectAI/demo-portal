@@ -6,7 +6,7 @@ into the display-ready camelCase JSON the browser renders — no FastAPI, SQLAlc
 domain imports here (P-ADR-006 rule 4).
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 _INVALID_MESSAGE = "The email, password or code is not right."
@@ -62,3 +62,40 @@ def to_login_error_view(
     if outcome == "session_expired":
         return {"error": {"kind": "sessionExpired", "message": _SESSION_EXPIRED_MESSAGE}}
     raise ValueError(f"unknown login outcome: {outcome!r}")
+
+
+def to_slot_list_view(
+    slots,
+    *,
+    timezone: str,
+    business_phone: str | None = None,
+) -> dict:
+    """Map offerable slots to the EX-WEB-1 / EX-WEB-5 view model.
+
+    Slots are duck-typed (``.start_time``/``.end_time`` as aware UTC instants); each
+    start is re-expressed in the business ``timezone`` and grouped under its local day
+    as ``"Weekday D Month"`` with local ``HH:MM`` times, grouped ascending by day and
+    chronologically within a day. An empty list renders the EX-WEB-5 empty state
+    (``days: []`` plus ``noSlots`` with the message and business phone).
+    """
+    zone = ZoneInfo(timezone)
+    days: dict[date, list[str]] = {}
+    for slot in slots:
+        local_start = slot.start_time.astimezone(zone)
+        days.setdefault(local_start.date(), []).append(local_start.strftime("%H:%M"))
+
+    if not days:
+        return {
+            "days": [],
+            "noSlots": {
+                "message": "There are no free times in the next 30 days.",
+                "businessPhone": business_phone,
+            },
+        }
+
+    return {
+        "days": [
+            {"date": f"{day:%A} {day.day} {day:%B}", "times": sorted(times)}
+            for day, times in sorted(days.items())
+        ]
+    }
