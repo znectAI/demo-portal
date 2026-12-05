@@ -49,7 +49,7 @@ def _record_sent(url: str, *, trace_id: str = TRACE_SENT, now: datetime = NOW, *
     return email_log.record_sent(url, **kwargs)
 
 
-@pytest.mark.req("R-INT-14")
+@pytest.mark.req("P3")
 def test_ac4_record_sent_inserts_new_row(applied_migrations):
     result = _record_sent(applied_migrations)
 
@@ -65,7 +65,7 @@ def test_ac4_record_sent_inserts_new_row(applied_migrations):
     assert result.trace_id == TRACE_SENT
 
 
-@pytest.mark.req("R-INT-14")
+@pytest.mark.req("P3")
 def test_ac4_record_failed_marks_failed(applied_migrations):
     result = email_log.record_failed(
         applied_migrations,
@@ -85,7 +85,7 @@ def test_ac4_record_failed_marks_failed(applied_migrations):
     assert result.sent_time is None
 
 
-@pytest.mark.req("R-INT-14")
+@pytest.mark.req("P3")
 def test_ac4_record_upserts_attempts(applied_migrations):
     first = _record_sent(applied_migrations)
     second = _record_sent(applied_migrations)
@@ -101,7 +101,7 @@ def test_ac4_record_upserts_attempts(applied_migrations):
     assert count == 1
 
 
-@pytest.mark.req("R-INT-14")
+@pytest.mark.req("P3")
 def test_ac4_record_failed_then_sent_keeps_one_row(applied_migrations):
     failed = email_log.record_failed(
         applied_migrations,
@@ -125,7 +125,7 @@ def test_ac4_record_failed_then_sent_keeps_one_row(applied_migrations):
     assert sent.attempts == 2
 
 
-@pytest.mark.req("R-INT-14")
+@pytest.mark.req("P3")
 def test_ac4_record_failed_on_sent_row_keeps_sent_time(applied_migrations):
     sent = _record_sent(applied_migrations, now=NOW)
     failed = email_log.record_failed(
@@ -162,7 +162,7 @@ def test_record_distinct_natural_keys_create_distinct_rows(applied_migrations):
     assert len({base.id, distinct_reference.id, distinct_time.id, distinct_type.id}) == 4
 
 
-@pytest.mark.req("R-INT-14")
+@pytest.mark.req("P3")
 def test_ac4_non_appointment_reference_is_null(applied_migrations):
     result = email_log.record_sent(
         applied_migrations,
@@ -179,7 +179,7 @@ def test_ac4_non_appointment_reference_is_null(applied_migrations):
     assert result.status == EmailLogStatus.SENT
 
 
-@pytest.mark.req("R-INT-14")
+@pytest.mark.req("P3")
 def test_ac4_find_by_trace_id_matches(applied_migrations):
     _record_sent(applied_migrations, trace_id=TRACE_SENT, now=NOW)
     _record_sent(
@@ -202,7 +202,7 @@ def test_ac4_find_by_trace_id_matches(applied_migrations):
     assert [m.id for m in only_other] == [other.id]
 
 
-@pytest.mark.req("R-INT-12")
+@pytest.mark.req("P4")
 def test_mark_bounced_sets_failed(applied_migrations):
     sent = _record_sent(applied_migrations)
 

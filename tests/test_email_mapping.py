@@ -78,7 +78,7 @@ def test_ac1_confirmation_email_matches_ex_email_1():
     assert email.attachment.content.startswith("BEGIN:VCALENDAR")
 
 
-@pytest.mark.req("R-INT-10")
+@pytest.mark.req("EX-EMAIL-1")
 def test_ac1_start_time_rendered_in_business_timezone():
     # 09:00 UTC is 10:00 in Amsterdam (CET, winter): the body must show the local time, the
     # HTML wraps the time in <b>, and the raw UTC time must not leak into the body.
@@ -93,7 +93,7 @@ def test_ac1_start_time_rendered_in_business_timezone():
     assert "09:00" not in email.html_body
 
 
-@pytest.mark.req("R-INT-10")
+@pytest.mark.req("EX-EMAIL-1")
 def test_ac2_ics_attachment_content_and_utc_times():
     email = mapping.to_confirmation_email(
         appointment=_appointment(),
@@ -119,7 +119,7 @@ def test_ac2_ics_attachment_content_and_utc_times():
     assert "To change or cancel, call 01234 567890." in content
 
 
-@pytest.mark.req("R-INT-10")
+@pytest.mark.req("EX-EMAIL-1")
 def test_ac2_ics_utc_times_are_dst_correct():
     # A summer instant (EDT, UTC-4) renders 05:00 in New York but the .ics stays UTC, so the
     # calendar file is DST-correct in any client regardless of the business timezone.

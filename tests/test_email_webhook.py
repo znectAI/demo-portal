@@ -91,7 +91,7 @@ def _seed_sent(
     )
 
 
-@pytest.mark.req("R-INT-12")
+@pytest.mark.req("P4")
 def test_ac5_invalid_signature_401(applied_migrations):
     with TestClient(create_app(_settings(applied_migrations))) as client:
         body = json.dumps({"trace_id": TRACE_ORIGINAL, "type": "delivered"}).encode()
@@ -108,7 +108,7 @@ def test_ac5_invalid_signature_401(applied_migrations):
     assert response.headers["content-type"].startswith("application/problem+json")
 
 
-@pytest.mark.req("R-INT-12")
+@pytest.mark.req("P4")
 def test_ac5_missing_signature_401(applied_migrations):
     with TestClient(create_app(_settings(applied_migrations))) as client:
         body = json.dumps({"trace_id": TRACE_ORIGINAL, "type": "delivered"}).encode()
@@ -122,7 +122,7 @@ def test_ac5_missing_signature_401(applied_migrations):
     assert response.headers["content-type"].startswith("application/problem+json")
 
 
-@pytest.mark.req("R-INT-12")
+@pytest.mark.req("P4")
 def test_ac5_bounce_marks_failed_and_keeps_trace_id(applied_migrations):
     row = _seed_sent(applied_migrations)
 
@@ -147,7 +147,7 @@ def test_ac5_bounce_marks_failed_and_keeps_trace_id(applied_migrations):
     assert rows[0].trace_id == TRACE_ORIGINAL
 
 
-@pytest.mark.req("R-INT-12")
+@pytest.mark.req("P4")
 def test_ac5_delivery_leaves_sent(applied_migrations):
     _seed_sent(applied_migrations)
 

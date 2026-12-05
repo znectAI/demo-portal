@@ -177,7 +177,7 @@ def test_ac3_missing_envelope_fields_permanent_failure(applied_migrations, paylo
     assert called == []  # rejected before any HTTP call
 
 
-@pytest.mark.req("R-INT-14")
+@pytest.mark.req("P3")
 def test_ac4_attempt_is_logged(applied_migrations):
     def handler(request):
         return httpx.Response(200)
@@ -195,7 +195,7 @@ def test_ac4_attempt_is_logged(applied_migrations):
     assert rows[0]["appointment_reference"] == "APT-0001"
 
 
-@pytest.mark.req("R-INT-14")
+@pytest.mark.req("P3")
 def test_ac4_attempt_increments_then_fails(applied_migrations):
     def ok(request):
         return httpx.Response(200)
