@@ -14,8 +14,11 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.api.email_webhook import create_email_webhook_router
 from app.api.health import create_health_router
 from app.config import Settings
+from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
+from app.jobs.outbox import register_sender
 from app.observability import current_trace_id, new_trace
 
 logger = logging.getLogger("app.api")
@@ -81,6 +84,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI()
     app.include_router(create_health_router(resolved))
+    app.include_router(create_email_webhook_router(resolved))
+
+    # S-005: the email channel's outbox sender (P3), under the provider API key/base URL.
+    register_sender(
+        EMAIL_CHANNEL,
+        EmailServiceSender(
+            api_key=resolved.email_api_key.get_secret_value(),
+            base_url=resolved.email_api_base_url,
+            database_url=resolved.database_url,
+        ),
+    )
 
     @app.middleware("http")
     async def trace_middleware(request: Request, call_next):
