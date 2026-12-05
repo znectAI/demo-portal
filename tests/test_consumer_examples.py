@@ -39,6 +39,17 @@ def _load_examples():
 
 _EXAMPLES = _load_examples()
 
+# An example with its own dedicated test (a test that cites its id in a req() marker) is checked
+# there: its mapping may take typed models rather than the example's plain input dict.
+_REQ_ID = re.compile(r"""req\(([^)]*)\)""")
+_DEDICATED = {
+    eid
+    for path in (_ROOT / "tests").glob("test_*.py")
+    if path.name != Path(__file__).name
+    for args in _REQ_ID.findall(path.read_text())
+    for eid in re.findall(r"EX-[A-Z]+-\d+", args)
+}
+
 
 @pytest.mark.parametrize(
     ("example_id", "module_name", "example"),
@@ -47,6 +58,8 @@ _EXAMPLES = _load_examples()
 )
 def test_consumer_example(example_id, module_name, example):
     """Run one consumer example through its (existing) mapping function."""
+    if example_id in _DEDICATED:
+        pytest.skip(f"{example_id} has a dedicated test")
     try:
         module = importlib.import_module(module_name)
     except ModuleNotFoundError as exc:
