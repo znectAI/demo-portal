@@ -11,8 +11,8 @@ import io
 
 import pytest
 import sqlalchemy as sa
-from app.cli import create_owner_cmd, main
 
+from app.cli import create_owner_cmd, main
 from app.repository import owners
 
 EMAIL = "owner@example.com"
