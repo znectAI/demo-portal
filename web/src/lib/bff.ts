@@ -1,3 +1,5 @@
+import { getCsrfToken } from "./csrf";
+
 /** The backend-for-frontend base every client call is made relative to (P-ADR-003). */
 export const BFF_BASE = "/ui/api";
 
@@ -96,13 +98,22 @@ export function bffGet<T>(path: string): Promise<T> {
   return request<T>(path, { method: "GET" }, newTraceparent());
 }
 
-/** `POST /ui/api/<path>`, JSON body, `content-type` set and a fresh `traceparent`. */
+/** `POST /ui/api/<path>`, JSON body, `content-type` set and a fresh `traceparent`.
+ *
+ * Anchors any unsafe call to the session by sending `X-CSRF-Token` (NFR-8) — but only
+ * when a token has been stored, so an anonymous or not-yet-loaded session still posts.
+ */
 export function bffPost<T>(path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  const csrfToken = getCsrfToken();
+  if (csrfToken) {
+    headers["x-csrf-token"] = csrfToken;
+  }
   return request<T>(
     path,
     {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     },
     newTraceparent(),
