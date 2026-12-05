@@ -10,6 +10,7 @@ the exact ``kind``/``message`` (and, for a lock, ``reference`` + local ``HH:MM``
 from datetime import UTC, datetime
 
 import pytest
+
 from app.mapping.web_ui import to_login_error_view
 
 TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"  # pragma: allowlist secret
