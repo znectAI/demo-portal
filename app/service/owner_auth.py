@@ -20,6 +20,7 @@ from app.canonical.enums import AuditEventType
 from app.canonical.models import OwnerAccount
 from app.repository import audit, db, owners, sessions
 from app.repository.sessions import SessionRow
+from app.service import secret_crypto
 
 # P-ADR-009 point 4 / NFR-8 defaults (R-SEC-4): 5 attempts then a 15-minute lock,
 # an 8-hour idle session limit and a 7-day absolute limit.
@@ -36,6 +37,13 @@ _password_hasher = PasswordHasher(memory_cost=65536, time_cost=3, parallelism=1)
 # window only; replay suppression ("a used code is refused again") needs a persisted
 # last-code field the canonical model does not yet have.
 _TOTP_WINDOW = 1
+
+# A real Argon2id hash of a fixed, non-secret phrase. On a login for an email with no
+# account, ``login`` verifies the submitted password against this hash and discards the
+# result, so the response time does not reveal whether an account exists (X3: one
+# message, never which part). The salt is random, so the value differs per process; it
+# only needs to be a valid, costly hash.
+_DUMMY_PASSWORD_HASH = _password_hasher.hash("owner-login-timing-equaliser")
 
 
 class AuthError(Exception):
@@ -125,11 +133,15 @@ def _record_login_failure(conn, account: OwnerAccount, now: datetime) -> None:
     )
 
 
-def create_owner(database_url: str, email: str, password: str, now: datetime) -> OwnerCreation:
+def create_owner(
+    database_url: str, email: str, password: str, encryption_key: str, now: datetime
+) -> OwnerCreation:
     """Provision the first owner account and return its authenticator setup.
 
     Refuses a password under ``MIN_PASSWORD_LENGTH`` and any account when one
-    already exists (the portal has a single owner, so a second is refused).
+    already exists (the portal has a single owner, so a second is refused). The
+    TOTP secret is encrypted at rest under ``encryption_key`` (P-ADR-009 point 3 /
+    X5); only the plaintext is returned to the caller, once.
     """
     if len(password) < MIN_PASSWORD_LENGTH:
         raise PasswordTooShort()
@@ -143,7 +155,7 @@ def create_owner(database_url: str, email: str, password: str, now: datetime) ->
             OwnerAccount(
                 email=email,
                 password_hash=hash_password(password),
-                totp_secret=totp_secret,
+                totp_secret=secret_crypto.encrypt_secret(encryption_key, totp_secret),
                 failed_login_count=0,
                 locked_until=None,
             ),
@@ -154,14 +166,20 @@ def create_owner(database_url: str, email: str, password: str, now: datetime) ->
 
 
 def login(
-    database_url: str, email: str, password: str, code: str, now: datetime
+    database_url: str,
+    email: str,
+    password: str,
+    code: str,
+    encryption_key: str,
+    now: datetime,
 ) -> tuple[str, str]:
     """Authenticate the owner and start a server-side session.
 
     Returns ``(session_id, csrf_token)``. Raises ``Locked`` while the account's
     lock is live, else ``InvalidCredentials`` for any wrong email/password/code
-    (never revealing which part). Success resets the failed count, creates the
-    session and audits the login (X2).
+    (never revealing which part). Every attempt — success or failure — is audited
+    with its outcome (``invalid``/``locked``) and never the password or code (X2/X3).
+    Success resets the failed count, creates the session and audits the login.
     """
     # The failure-count update and the success write must persist, but a domain
     # error is still raised to the caller — so commit inside the transaction and
@@ -172,13 +190,20 @@ def login(
     with db.transaction(database_url) as conn:
         account = owners.load_account(conn, email)
         if account is None:
+            # X3: one message, never which part. Verify against the fixed dummy hash
+            # so an unknown email costs the same as a known account with a wrong
+            # password, and audit the failure (outcome "invalid") without the secrets.
+            verify_password(_DUMMY_PASSWORD_HASH, password)
+            audit.record(conn, actor_email=email, event_type=AuditEventType.LOGIN, detail="invalid")
             error = InvalidCredentials()
         elif account.locked_until is not None and account.locked_until > now:
+            audit.record(conn, actor_email=email, event_type=AuditEventType.LOGIN, detail="locked")
             error = Locked(account.locked_until)
         elif not verify_password(account.password_hash, password) or not _totp_valid(
-            account.totp_secret, code, now
+            secret_crypto.decrypt_secret(encryption_key, account.totp_secret), code, now
         ):
             _record_login_failure(conn, account, now)
+            audit.record(conn, actor_email=email, event_type=AuditEventType.LOGIN, detail="invalid")
             error = InvalidCredentials()
         else:
             owners.update_login_failure(conn, email, failed_login_count=0, locked_until=None)

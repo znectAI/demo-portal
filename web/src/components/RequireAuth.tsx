@@ -6,20 +6,12 @@ import Typography from "@mui/material/Typography";
 
 import { fetchSession } from "../lib/auth";
 
-/** True when the `session` cookie currently holds a non-empty value (P-ADR-009). */
-function hasSessionCookie(): boolean {
-  const session = document.cookie
-    .split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith("session="));
-  return session !== undefined && session.slice("session=".length).length > 0;
-}
-
 /**
  * The owner-surface auth guard: verifies the session with the BFF, then either
  * renders the children or redirects to the O1 login screen — with `?expired=1`
- * when a session cookie existed but the BFF rejected it (P-ADR-009). The owner
- * surfaces never paint before the session resolves.
+ * when the BFF rejected a session cookie it was sent (EX-WEB-15). The session
+ * cookie is HttpOnly, so the decision comes from the BFF's 401 reason, not from
+ * `document.cookie`. The owner surfaces never paint before the session resolves.
  */
 export function RequireAuth({ children }: { children: ReactNode }): JSX.Element {
   const navigate = useNavigate();
@@ -27,15 +19,14 @@ export function RequireAuth({ children }: { children: ReactNode }): JSX.Element 
 
   useEffect(() => {
     let cancelled = false;
-    const hadCookie = hasSessionCookie();
 
     fetchSession()
-      .then((session) => {
+      .then((result) => {
         if (cancelled) return;
-        if (session) {
+        if (result.kind === "authenticated") {
           setAuthenticated(true);
         } else {
-          navigate(hadCookie ? "/owner/login?expired=1" : "/owner/login");
+          navigate(result.kind === "expired" ? "/owner/login?expired=1" : "/owner/login");
         }
       })
       .catch(() => {

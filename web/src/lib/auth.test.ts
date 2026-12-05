@@ -3,8 +3,9 @@
 //
 // Covers login (POST /ui/api/login with email/password/code and a W3C traceparent,
 // 200 -> {csrfToken}, 401 -> a typed LoginError {kind, message, reference?}) and
-// fetchSession (GET /ui/api/session, 200 -> {email, role}, 401 -> null). The global
-// fetch is replaced by a recorder, as in bff.test.ts.
+// fetchSession (GET /ui/api/session, 200 -> an authenticated read, 401 -> either an
+// expired read when the body is EX-WEB-15, or an anonymous read). The global fetch is
+// replaced by a recorder, as in bff.test.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fetchSession, login } from "./auth";
@@ -131,19 +132,36 @@ describe("auth.login", () => {
 });
 
 describe("auth.fetchSession", () => {
-  it("[UC-004.AC1] returns {email, role} for a 200 session payload", async () => {
+  it("[UC-004.AC1] returns an authenticated read for a 200 session payload", async () => {
     installFetch((call) => {
       expect(call.url).toBe("/ui/api/session");
       expect(call.headers["traceparent"]).toMatch(TRACEPARENT);
       return responseOf(200, { email: "owner@example.com", role: "owner" });
     });
 
-    await expect(fetchSession()).resolves.toEqual({ email: "owner@example.com", role: "owner" });
+    await expect(fetchSession()).resolves.toEqual({
+      kind: "authenticated",
+      email: "owner@example.com",
+      role: "owner",
+    });
   });
 
-  it("[UC-004.AC1] returns null on 401", async () => {
+  it("[UC-004.AC1] returns expired when the BFF rejects a session with sessionExpired", async () => {
+    installFetch(() =>
+      responseOf(401, {
+        error: {
+          kind: "sessionExpired",
+          message: "You were logged out after 8 hours without activity. Please log in again.",
+        },
+      }),
+    );
+
+    await expect(fetchSession()).resolves.toEqual({ kind: "expired" });
+  });
+
+  it("[UC-004.AC1] returns anonymous on a 401 without a sessionExpired reason", async () => {
     installFetch(() => responseOf(401, {}));
 
-    await expect(fetchSession()).resolves.toBeNull();
+    await expect(fetchSession()).resolves.toEqual({ kind: "anonymous" });
   });
 });

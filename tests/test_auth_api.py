@@ -41,7 +41,9 @@ def _client(url: str = URL) -> TestClient:
 
 
 def _seed_owner(url):
-    return owner_auth.create_owner(url, EMAIL, _PHRASE, datetime.now(UTC))
+    # The api layer reads the encryption key from Settings; seed with the same key.
+    key = Settings().encryption_key.get_secret_value()
+    return owner_auth.create_owner(url, EMAIL, _PHRASE, key, datetime.now(UTC))
 
 
 def _live_code(secret: str) -> str:
@@ -133,6 +135,8 @@ def test_session_endpoint_401_without_cookie(applied_migrations):
     with _client(applied_migrations) as client:
         response = client.get("/ui/api/session")
     assert response.status_code == 401
+    # No cookie was sent, so the BFF must not claim the session merely expired.
+    assert "sessionExpired" not in response.text
 
 
 @pytest.mark.req("UC-004.AC1")
@@ -156,6 +160,8 @@ def test_session_endpoint_401_after_idle_expiry(applied_migrations):
 
         response = client.get("/ui/api/session")
     assert response.status_code == 401
+    # A cookie was sent but rejected: the BFF reports sessionExpired (EX-WEB-15).
+    assert response.json()["error"]["kind"] == "sessionExpired"
 
 
 @pytest.mark.req("NFR-8")

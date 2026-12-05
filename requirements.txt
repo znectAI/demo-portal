@@ -9,6 +9,7 @@ httpx
 argon2-cffi
 pyotp
 segno
+cryptography
 # fastapi's built-in telemetry calls opentelemetry._logs.get_logger with the pre-1.46
 # signature; opentelemetry 1.46 changed it (TypeError in every request). Lift when fixed upstream.
 opentelemetry-api<1.46

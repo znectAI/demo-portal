@@ -1,9 +1,11 @@
 // Tests for the S-007 owner auth guard (`web/src/components/RequireAuth.tsx`),
 // written against the interfaces in docs/plans/issue-35.md.
 //
-// Covers: a resolved session renders the children; a missing session redirects to
-// /owner/login; a stale session cookie that the backend rejected redirects to
-// /owner/login?expired=1. `fetchSession` is mocked at the module boundary.
+// Covers: an authenticated read renders the children; an anonymous read redirects to
+// /owner/login; an expired read (the BFF rejected a session cookie, EX-WEB-15)
+// redirects to /owner/login?expired=1. The decision comes from `fetchSession`, never
+// from `document.cookie` (the cookie is HttpOnly), so it is mocked at the module
+// boundary.
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useSearchParams } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,25 +46,27 @@ function renderGuard(initialPath = "/owner") {
 
 beforeEach(() => {
   fetchSessionMock.mockReset();
-  document.cookie = "session=; Path=/";
 });
 
 describe("RequireAuth", () => {
   it("[UC-004.AC1] renders children when the session is authenticated", async () => {
-    fetchSessionMock.mockResolvedValue({ email: "owner@example.com", role: "owner" });
+    fetchSessionMock.mockResolvedValue({
+      kind: "authenticated",
+      email: "owner@example.com",
+      role: "owner",
+    });
     renderGuard();
     expect(await screen.findByText("Owner settings home")).toBeInTheDocument();
   });
 
   it("[UC-004.AC1] redirects to /owner/login without a flag when there is no session", async () => {
-    fetchSessionMock.mockResolvedValue(null);
+    fetchSessionMock.mockResolvedValue({ kind: "anonymous" });
     renderGuard();
     expect(await screen.findByText("no-flag")).toBeInTheDocument();
   });
 
-  it("[UC-004.AC1] redirects with ?expired=1 when a stale cookie was rejected", async () => {
-    document.cookie = "session=stale-value; Path=/";
-    fetchSessionMock.mockResolvedValue(null);
+  it("[UC-004.AC1] redirects with ?expired=1 when the BFF reports an expired session", async () => {
+    fetchSessionMock.mockResolvedValue({ kind: "expired" });
     renderGuard();
     expect(await screen.findByText("expired-flag")).toBeInTheDocument();
   });

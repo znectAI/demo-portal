@@ -3,9 +3,9 @@
  * `login` posts the O1 form to `/ui/api/login` and returns the CSRF token on a 200,
  * or rejects with a typed `LoginError {kind, message, reference?}` parsed from the
  * EX-WEB-13 (invalid) / EX-WEB-14 (locked) error body. `fetchSession` asks
- * `/ui/api/session` for the current owner session and resolves `null` on 401
- * (P-ADR-009). Every call carries a fresh W3C `traceparent` (P-ADR-007), like the
- * rest of the `/ui/api` surface.
+ * `/ui/api/session` for the current owner session and resolves a discriminated
+ * `SessionRead` (P-ADR-009). Every call carries a fresh W3C `traceparent` (P-ADR-007),
+ * like the rest of the `/ui/api` surface.
  */
 
 import { BFF_BASE, newTraceparent } from "./bff";
@@ -28,6 +28,17 @@ export interface OwnerSession {
   email: string;
   role: string;
 }
+
+/**
+ * The three outcomes of asking the BFF for the current owner session: an owned
+ * session, a rejected (expired/unknown) session-cookie, or no cookie at all. The
+ * cookie is HttpOnly, so JavaScript cannot read it — the BFF's 401 reason (`kind:
+ * "sessionExpired"`, EX-WEB-15) is the only signal of the distinction.
+ */
+export type SessionRead =
+  | ({ kind: "authenticated" } & OwnerSession)
+  | { kind: "expired" }
+  | { kind: "anonymous" };
 
 /** The login response the O1 screen consumes: the CSRF token (P-ADR-009). */
 export interface LoginResult {
@@ -75,15 +86,23 @@ export async function login(email: string, password: string, code: string): Prom
   throw toLoginError(body);
 }
 
-/** `GET /ui/api/session`; the current owner session, or `null` when not logged in. */
-export async function fetchSession(): Promise<OwnerSession | null> {
+/** `GET /ui/api/session`; the owner session as one of the three `SessionRead` states. */
+export async function fetchSession(): Promise<SessionRead> {
   const response = await fetch(`${BFF_BASE}/session`, {
     method: "GET",
     headers: headersWithTrace(),
   });
 
-  if (response.status === 401) {
-    return null;
+  if (response.ok) {
+    const { email, role } = (await response.json()) as OwnerSession;
+    return { kind: "authenticated", email, role };
   }
-  return (await response.json()) as OwnerSession;
+
+  if (response.status === 401) {
+    const body = await response.json().catch(() => ({}));
+    const kind = (body as { error?: { kind?: unknown } })?.error?.kind;
+    return kind === "sessionExpired" ? { kind: "expired" } : { kind: "anonymous" };
+  }
+
+  throw new Error(`Unexpected session response: ${response.status}`);
 }

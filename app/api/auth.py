@@ -4,13 +4,15 @@
 the JSON (and session cookie) the O1 screen consumes, and ``require_role`` is the
 reusable guard for every owner-only surface: a missing/expired session is ``401`` and
 an unsafe method without the matching ``X-CSRF-Token`` header is ``403`` (P-ADR-009).
-Only the api layer imports FastAPI (P-ADR-006 rule 4).
+``GET /ui/api/session`` reports ``sessionExpired`` (EX-WEB-15) when a session cookie
+was present but rejected, so the web guard can show the notice, and a plain ``401``
+when no cookie was sent. Only the api layer imports FastAPI (P-ADR-006 rule 4).
 """
 
 import secrets
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -87,6 +89,7 @@ def create_auth_router(settings: Settings) -> APIRouter:
                 payload.email,
                 payload.password,
                 payload.code,
+                settings.encryption_key.get_secret_value(),
                 now,
             )
         except owner_auth.Locked as exc:
@@ -109,7 +112,22 @@ def create_auth_router(settings: Settings) -> APIRouter:
         )
 
     @router.get("/session")
-    def session(session=Depends(require_role("owner"))):  # noqa: B008
+    def session(request: Request) -> JSONResponse:
+        # The cookie is HttpOnly, so the browser's JS never sees it; the BFF reports
+        # "expired" (EX-WEB-15) when a cookie was present but rejected, and a plain
+        # 401 when there is no cookie at all (P-ADR-009). The web guard uses the
+        # reason to decide whether to show the session-expired notice.
+        session_id = request.cookies.get("session")
+        if not session_id:
+            raise HTTPException(status_code=401)
+
+        session = owner_auth.get_authenticated_session(
+            settings.database_url, session_id, datetime.now(UTC)
+        )
+        if session is None:
+            return JSONResponse(status_code=401, content=to_login_error_view("session_expired"))
+        if session.role != "owner":
+            raise HTTPException(status_code=403)
         return {"email": session.account_email, "role": session.role}
 
     return router

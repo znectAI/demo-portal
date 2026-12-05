@@ -25,14 +25,19 @@ from app.config import Settings
 from app.service import owner_auth
 
 
-def create_owner_cmd(email: str, password: str, database_url: str, out: TextIO) -> int:
+def create_owner_cmd(
+    email: str, password: str, database_url: str, encryption_key: str, out: TextIO
+) -> int:
     """Create the first owner account and print its authenticator setup once.
 
     Returns ``0`` on success. Returns nonzero when the password is under 12 characters
-    or an owner account already exists, printing the reason to ``out``.
+    or an owner account already exists, printing the reason to ``out``. The TOTP secret
+    is encrypted at rest under ``encryption_key`` (X5 / P-ADR-009 point 3).
     """
     try:
-        creation = owner_auth.create_owner(database_url, email, password, datetime.now(UTC))
+        creation = owner_auth.create_owner(
+            database_url, email, password, encryption_key, datetime.now(UTC)
+        )
     except owner_auth.PasswordTooShort as exc:
         print(f"error: {exc}", file=out)
         return 1
@@ -60,8 +65,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"unknown command: {args.command}")
 
     password = getpass("Owner password: ")
-    database_url = Settings().database_url
-    return create_owner_cmd(args.email, password, database_url, sys.stdout)
+    settings = Settings()
+    return create_owner_cmd(
+        args.email,
+        password,
+        settings.database_url,
+        settings.encryption_key.get_secret_value(),
+        sys.stdout,
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover

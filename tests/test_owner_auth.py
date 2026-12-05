@@ -13,9 +13,10 @@ from datetime import UTC, datetime, timedelta
 import pyotp
 import pytest
 import sqlalchemy as sa
+from cryptography.fernet import Fernet
 
 from app.repository import db, owners, sessions, tables
-from app.service import owner_auth
+from app.service import owner_auth, secret_crypto
 
 NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
 
@@ -24,6 +25,9 @@ EMAIL = "owner@example.com"
 _PHRASE = "correct horse battery staple"
 _WRONG_PHRASE = "definitely-wrong"
 _SHORT_PHRASE = "x" * 11
+
+# A fresh Fernet key for the encryption-at-rest checks in this file.
+KEY = Fernet.generate_key().decode()
 
 
 @pytest.fixture(autouse=True)
@@ -37,11 +41,13 @@ def _code(secret: str, now: datetime) -> str:
 
 
 def _create_owner(url: str, *, password: str = _PHRASE, now: datetime = NOW):
-    return owner_auth.create_owner(url, EMAIL, password, now)
+    return owner_auth.create_owner(url, EMAIL, password, KEY, now)
 
 
 def _login(url: str, creation, *, password: str = _PHRASE, now: datetime = NOW) -> tuple[str, str]:
-    return owner_auth.login(url, creation.email, password, _code(creation.totp_secret, now), now)
+    return owner_auth.login(
+        url, creation.email, password, _code(creation.totp_secret, now), KEY, now
+    )
 
 
 def _load_account(url: str):
@@ -101,7 +107,7 @@ def test_hash_is_argon2id_and_verifies():
 
 @pytest.mark.req("UC-004.AC5")
 def test_create_owner_persists_account_and_issues_totp(applied_migrations):
-    creation = owner_auth.create_owner(applied_migrations, EMAIL, _PHRASE, NOW)
+    creation = owner_auth.create_owner(applied_migrations, EMAIL, _PHRASE, KEY, NOW)
 
     assert isinstance(creation, owner_auth.OwnerCreation)
     assert creation.email == EMAIL
@@ -110,14 +116,16 @@ def test_create_owner_persists_account_and_issues_totp(applied_migrations):
 
     account = _load_account(applied_migrations)
     assert account is not None
-    assert account.totp_secret == creation.totp_secret
+    # X5 / P-ADR-009 point 3: the secret is encrypted at rest, never the plaintext.
+    assert account.totp_secret != creation.totp_secret
+    assert secret_crypto.decrypt_secret(KEY, account.totp_secret) == creation.totp_secret
     assert owner_auth.verify_password(account.password_hash, _PHRASE) is True
     assert account.password_hash != _PHRASE
 
 
 @pytest.mark.req("UC-004.AC5")
 def test_create_owner_password_of_exactly_12_accepted(applied_migrations):
-    creation = owner_auth.create_owner(applied_migrations, EMAIL, "x" * 12, NOW)
+    creation = owner_auth.create_owner(applied_migrations, EMAIL, "x" * 12, KEY, NOW)
     assert creation.email == EMAIL
     assert _load_account(applied_migrations) is not None
 
@@ -125,16 +133,16 @@ def test_create_owner_password_of_exactly_12_accepted(applied_migrations):
 @pytest.mark.req("UC-004.AC5")
 def test_create_owner_short_password_refused(applied_migrations):
     with pytest.raises(owner_auth.PasswordTooShort) as exc_info:
-        owner_auth.create_owner(applied_migrations, EMAIL, _SHORT_PHRASE, NOW)
+        owner_auth.create_owner(applied_migrations, EMAIL, _SHORT_PHRASE, KEY, NOW)
     assert exc_info.value.minimum == 12
     assert _load_account(applied_migrations) is None
 
 
 @pytest.mark.req("UC-004.AC5")
 def test_create_owner_refuses_second_account(applied_migrations):
-    owner_auth.create_owner(applied_migrations, EMAIL, _PHRASE, NOW)
+    owner_auth.create_owner(applied_migrations, EMAIL, _PHRASE, KEY, NOW)
     with pytest.raises(owner_auth.OwnerAlreadyExists):
-        owner_auth.create_owner(applied_migrations, "second@example.com", _PHRASE, NOW)
+        owner_auth.create_owner(applied_migrations, "second@example.com", _PHRASE, KEY, NOW)
 
 
 # ---------------------------------------------------------------- login
@@ -164,7 +172,8 @@ def test_login_success_returns_session_and_audits(applied_migrations):
 
 def _audit_rows(url: str) -> list[dict]:
     with sa.create_engine(url).connect() as conn:
-        return [dict(r) for r in conn.execute(sa.select(tables.audit_log)).mappings()]
+        stmt = sa.select(tables.audit_log).order_by(tables.audit_log.c.id)
+        return [dict(r) for r in conn.execute(stmt).mappings()]
 
 
 @pytest.mark.req("UC-004.AC1")
@@ -174,11 +183,11 @@ def test_login_wrong_email_password_or_code_raises_invalid_credentials(applied_m
     good_code = _code(creation.totp_secret, NOW)
 
     with pytest.raises(owner_auth.InvalidCredentials):
-        owner_auth.login(applied_migrations, "nobody@example.com", _PHRASE, good_code, NOW)
+        owner_auth.login(applied_migrations, "nobody@example.com", _PHRASE, good_code, KEY, NOW)
     with pytest.raises(owner_auth.InvalidCredentials):
-        owner_auth.login(applied_migrations, EMAIL, _WRONG_PHRASE, good_code, NOW)
+        owner_auth.login(applied_migrations, EMAIL, _WRONG_PHRASE, good_code, KEY, NOW)
     with pytest.raises(owner_auth.InvalidCredentials):
-        owner_auth.login(applied_migrations, EMAIL, _PHRASE, "000000", NOW)
+        owner_auth.login(applied_migrations, EMAIL, _PHRASE, "000000", KEY, NOW)
 
 
 @pytest.mark.req("UC-004.AC1")
@@ -188,7 +197,7 @@ def test_five_failed_attempts_lock_for_15_minutes(applied_migrations):
 
     for _ in range(owner_auth.LOCKOUT_ATTEMPTS):
         with pytest.raises(owner_auth.InvalidCredentials):
-            owner_auth.login(applied_migrations, EMAIL, _WRONG_PHRASE, "000000", NOW)
+            owner_auth.login(applied_migrations, EMAIL, _WRONG_PHRASE, "000000", KEY, NOW)
 
     # Even the right credentials are refused while locked.
     locked_attempt_at = NOW + timedelta(minutes=1)
@@ -198,6 +207,7 @@ def test_five_failed_attempts_lock_for_15_minutes(applied_migrations):
             EMAIL,
             _PHRASE,
             _code(creation.totp_secret, locked_attempt_at),
+            KEY,
             locked_attempt_at,
         )
     assert exc_info.value.until == NOW + timedelta(minutes=owner_auth.LOCKOUT_MINUTES)
@@ -209,10 +219,65 @@ def test_five_failed_attempts_lock_for_15_minutes(applied_migrations):
     # After the lock window the correct credentials are accepted again.
     after = NOW + timedelta(minutes=16)
     session_id, csrf = owner_auth.login(
-        applied_migrations, EMAIL, _PHRASE, _code(creation.totp_secret, after), after
+        applied_migrations,
+        EMAIL,
+        _PHRASE,
+        _code(creation.totp_secret, after),
+        KEY,
+        after,
     )
     assert session_id
     assert csrf
+
+
+@pytest.mark.req("UC-004.AC1")
+def test_failed_logins_are_audited_with_outcome_and_never_the_secrets(applied_migrations):
+    """X3/P-ADR-009: every login, success or failure, is audited without the
+    password or code; a failure records its outcome (``invalid``/``locked``)."""
+    _create_owner(applied_migrations)
+
+    for _ in range(owner_auth.LOCKOUT_ATTEMPTS):
+        with pytest.raises(owner_auth.InvalidCredentials):
+            owner_auth.login(applied_migrations, EMAIL, _WRONG_PHRASE, "000000", KEY, NOW)
+    with pytest.raises(owner_auth.Locked):
+        owner_auth.login(
+            applied_migrations, EMAIL, _PHRASE, "000000", KEY, NOW + timedelta(minutes=1)
+        )
+
+    rows = _audit_rows(applied_migrations)
+    assert len(rows) == 6
+    assert [row["event_type"] for row in rows] == ["login"] * 6
+    assert [row["detail"] for row in rows[:5]] == ["invalid"] * 5
+    assert rows[5]["detail"] == "locked"
+    # The password and the code never reach the audit trail.
+    for row in rows:
+        detail = row["detail"] or ""
+        assert _PHRASE not in detail
+        assert _WRONG_PHRASE not in detail
+        assert "000000" not in detail
+
+
+@pytest.mark.req("UC-004.AC1")
+def test_login_unknown_email_verifies_dummy_hash(applied_migrations, monkeypatch):
+    """X3: an unknown email still pays for an Argon2 verify against a fixed dummy
+    hash, so the response time does not reveal which emails exist."""
+    _create_owner(applied_migrations)
+
+    verified = []
+    real_verify = owner_auth.verify_password
+
+    def spy(password_hash: str, password: str) -> bool:
+        verified.append(password_hash)
+        return real_verify(password_hash, password)
+
+    monkeypatch.setattr(owner_auth, "verify_password", spy)
+    with pytest.raises(owner_auth.InvalidCredentials):
+        owner_auth.login(applied_migrations, "nobody@example.com", _PHRASE, "000000", KEY, NOW)
+
+    assert verified == [owner_auth._DUMMY_PASSWORD_HASH]
+    assert owner_auth._DUMMY_PASSWORD_HASH.startswith("$argon2id$")
+    # The unknown-email failure is audited with outcome "invalid" and no secrets.
+    assert _audit_rows(applied_migrations)[0]["detail"] == "invalid"
 
 
 # ---------------------------------------------------------------- sessions
