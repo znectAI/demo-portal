@@ -25,6 +25,8 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
+
+from app.integrations import senders
 from app.integrations.google_calendar import (
     GOOGLE_CALENDAR_BASE_URL,
     GOOGLE_CALENDAR_CHANNEL,
@@ -37,8 +39,6 @@ from app.integrations.google_calendar import (
     freebusy,
     refresh_access_token,
 )
-
-from app.integrations import senders
 
 # Neutral placeholder values (not credentials): each is defined once here and referenced
 # in the calls and asserts, so no literal sits next to a ``client_secret``/``access_token``/
