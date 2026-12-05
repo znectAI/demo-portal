@@ -20,4 +20,13 @@ export default tseslint.config(
       ...jsxA11y.configs.recommended.rules,
     },
   },
+  {
+    // The vi/jest-dom matcher augmentation in src/test/setup.ts must reuse vitest's
+    // generic `Assertion<T>` shape, so the unused `T` is required (and the test files
+    // are owned by the tester, not editable here).
+    files: ["src/test/setup.ts"],
+    rules: {
+      "@typescript-eslint/no-unused-vars": "off",
+    },
+  },
 );
