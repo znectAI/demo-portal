@@ -9,6 +9,7 @@
  */
 
 import { BFF_BASE, newTraceparent } from "./bff";
+import { setCsrfToken } from "./csrf";
 
 /** A login failure in the UI's own terms (EX-WEB-13 invalid / EX-WEB-14 locked). */
 export class LoginError extends Error {
@@ -27,6 +28,7 @@ export class LoginError extends Error {
 export interface OwnerSession {
   email: string;
   role: string;
+  csrfToken: string;
 }
 
 /**
@@ -81,6 +83,7 @@ export async function login(email: string, password: string, code: string): Prom
   const body: unknown = await response.json();
   if (response.ok) {
     const { csrfToken } = body as { csrfToken: string };
+    setCsrfToken(csrfToken);
     return { csrfToken };
   }
   throw toLoginError(body);
@@ -94,8 +97,9 @@ export async function fetchSession(): Promise<SessionRead> {
   });
 
   if (response.ok) {
-    const { email, role } = (await response.json()) as OwnerSession;
-    return { kind: "authenticated", email, role };
+    const { email, role, csrfToken } = (await response.json()) as OwnerSession;
+    setCsrfToken(csrfToken);
+    return { kind: "authenticated", email, role, csrfToken };
   }
 
   if (response.status === 401) {

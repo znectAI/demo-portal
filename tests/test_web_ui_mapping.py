@@ -12,7 +12,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.mapping.web_ui import to_login_error_view, to_slot_list_view
+from app.mapping.web_ui import (
+    to_field_errors_view,
+    to_login_error_view,
+    to_settings_command,
+    to_settings_view,
+    to_slot_list_view,
+)
 
 TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"  # pragma: allowlist secret
 
@@ -132,4 +138,153 @@ def test_ac11_empty_state_message_and_phone():
     assert view["noSlots"] == {
         "message": "There are no free times in the next 30 days.",
         "businessPhone": "01234 567890",
+    }
+
+
+# ---------------------------------------------------------------- to_settings_view (S-013)
+
+_SETTINGS = {
+    "business_timezone": "Europe/Amsterdam",
+    "slot_length_minutes": 30,
+    "business_phone": "01234 567890",
+    "business_address": "1 Main Street, Amsterdam",
+    "owner_notification_email": "owner@example.com",
+}
+
+_RECONNECT_BANNER = {
+    "kind": "reconnectGoogle",
+    "message": "Google Calendar is disconnected, so new bookings can't reach it. Reconnect it.",
+}
+
+_SLOT_LENGTH_OPTIONS = [15, 30, 45, 60]
+
+
+def _settings_block(**overrides) -> dict:
+    block = {
+        "timeZone": "Europe/Amsterdam",
+        "timeZoneLocked": True,
+        "slotLengthMinutes": 30,
+        "slotLengthOptions": [15, 30, 45, 60],
+        "businessPhone": "01234 567890",
+        "businessAddress": "1 Main Street, Amsterdam",
+        "notificationEmail": "owner@example.com",
+    }
+    block.update(overrides)
+    return block
+
+
+@pytest.mark.req("EX-WEB-16")
+def test_ex_web_16_full_view_byte_for_byte():
+    assert to_settings_view(
+        settings=_SETTINGS,
+        google_connection={"calendar_id": "primary", "connection_status": "revoked"},
+        flagged_count=2,
+    ) == {
+        "banner": _RECONNECT_BANNER,
+        "google": {"status": "Disconnected", "calendar": "primary", "action": "Reconnect"},
+        "settings": _settings_block(),
+        "flaggedCount": 2,
+    }
+
+
+@pytest.mark.req("EX-WEB-16")
+def test_ex_web_16_connected_has_no_banner():
+    view = to_settings_view(
+        settings=_SETTINGS,
+        google_connection={"calendar_id": "primary", "connection_status": "connected"},
+        flagged_count=0,
+    )
+
+    assert view["banner"] is None
+    assert view["google"] == {
+        "status": "Connected",
+        "calendar": "primary",
+        "action": "Reconnect",
+    }
+    assert view["settings"]["timeZoneLocked"] is True
+
+
+@pytest.mark.req("EX-WEB-16")
+def test_ex_web_16_no_connection_row_is_a_connect_state():
+    view = to_settings_view(settings=None, google_connection=None, flagged_count=0)
+
+    assert view["banner"] is None
+    assert view["google"]["action"] == "Connect"
+    assert view["google"]["status"] == "Not connected"
+
+
+@pytest.mark.req("EX-WEB-16")
+def test_ex_web_16_no_settings_row_renders_defaults():
+    view = to_settings_view(
+        settings=None,
+        google_connection={"calendar_id": "primary", "connection_status": "connected"},
+        flagged_count=0,
+    )
+
+    assert view["settings"] == {
+        "timeZone": "",
+        "timeZoneLocked": False,
+        "slotLengthMinutes": 30,
+        "slotLengthOptions": [15, 30, 45, 60],
+        "businessPhone": "",
+        "businessAddress": "",
+        "notificationEmail": "",
+    }
+
+
+# ---------------------------------------------------------------- to_settings_command (S-013)
+
+
+@pytest.mark.req("EX-WEB-17")
+def test_ex_web_17_command_byte_for_byte():
+    assert to_settings_command(
+        timeZone="Europe/Amsterdam",
+        slotLengthMinutes=45,
+        businessPhone="01234 567890",
+        businessAddress="1 Main Street, Amsterdam",
+        notificationEmail="owner@example.com",
+    ) == {
+        "settings": {
+            "business_timezone": "Europe/Amsterdam",
+            "slot_length_minutes": 45,
+            "business_phone": "01234 567890",
+            "business_address": "1 Main Street, Amsterdam",
+            "owner_notification_email": "owner@example.com",
+        }
+    }
+
+
+# ---------------------------------------------------------------- to_field_errors_view (S-013)
+
+
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_field_errors_byte_for_byte():
+    assert to_field_errors_view(
+        errors=[
+            {"field": "customer_name", "code": "length"},
+            {"field": "customer_email", "code": "invalid_email"},
+            {"field": "note", "code": "too_long"},
+        ]
+    ) == {
+        "fieldErrors": {
+            "name": "Enter a name of 2 to 100 characters.",
+            "email": "Enter a valid email address, like name@example.com.",
+            "note": "Keep the note to 500 characters or fewer.",
+        }
+    }
+
+
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_slot_length_message():
+    assert to_field_errors_view(errors=[{"field": "slot_length_minutes", "code": "invalid"}]) == {
+        "fieldErrors": {
+            "slotLengthMinutes": "Choose an appointment length of 15, 30, 45 or 60 minutes."
+        }
+    }
+
+
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_timezone_message():
+    assert to_field_errors_view(errors=[{"field": "business_timezone", "code": "invalid"}]) == {
+        "fieldErrors": {"timeZone": "Choose a valid time zone."}
     }

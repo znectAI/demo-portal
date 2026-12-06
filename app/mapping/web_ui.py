@@ -99,3 +99,113 @@ def to_slot_list_view(
             for day, times in sorted(days.items())
         ]
     }
+
+
+# --- S-013 settings views (EX-WEB-16 / EX-WEB-17) and shared field errors (EX-WEB-6) ---
+
+_RECONNECT_GOOGLE_MESSAGE = (
+    "Google Calendar is disconnected, so new bookings can't reach it. Reconnect it."
+)
+
+_SLOT_LENGTH_OPTIONS = [15, 30, 45, 60]
+_DEFAULT_SLOT_LENGTH = 30
+
+_FIELD_ERROR_MESSAGES: dict[tuple[str, str], tuple[str, str]] = {
+    ("customer_name", "length"): ("name", "Enter a name of 2 to 100 characters."),
+    ("customer_email", "invalid_email"): (
+        "email",
+        "Enter a valid email address, like name@example.com.",
+    ),
+    ("note", "too_long"): ("note", "Keep the note to 500 characters or fewer."),
+    ("slot_length_minutes", "invalid"): (
+        "slotLengthMinutes",
+        "Choose an appointment length of 15, 30, 45 or 60 minutes.",
+    ),
+    ("business_timezone", "invalid"): ("timeZone", "Choose a valid time zone."),
+}
+
+
+def to_settings_view(*, settings, google_connection, flagged_count) -> dict:
+    """Map the three settings reads to the EX-WEB-16 view model.
+
+    ``settings`` and ``google_connection`` are the canonical models' ``.model_dump()``
+    dicts (or ``None``); ``flagged_count`` is the upcoming-flagged appointment count.
+    ``banner`` is the reconnect call-to-action whenever a connection row exists but is
+    not ``connected``; a missing row renders the "not connected" connect state.
+    """
+    banner = None
+    google = {"status": "Not connected", "calendar": "", "action": "Connect"}
+    if google_connection is not None:
+        connected = google_connection.get("connection_status") == "connected"
+        google = {
+            "status": "Connected" if connected else "Disconnected",
+            "calendar": google_connection.get("calendar_id", ""),
+            "action": "Reconnect",
+        }
+        if not connected:
+            banner = {"kind": "reconnectGoogle", "message": _RECONNECT_GOOGLE_MESSAGE}
+
+    if settings is None:
+        settings_view = {
+            "timeZone": "",
+            "timeZoneLocked": False,
+            "slotLengthMinutes": _DEFAULT_SLOT_LENGTH,
+            "slotLengthOptions": list(_SLOT_LENGTH_OPTIONS),
+            "businessPhone": "",
+            "businessAddress": "",
+            "notificationEmail": "",
+        }
+    else:
+        settings_view = {
+            "timeZone": settings["business_timezone"],
+            "timeZoneLocked": True,
+            "slotLengthMinutes": settings["slot_length_minutes"],
+            "slotLengthOptions": list(_SLOT_LENGTH_OPTIONS),
+            "businessPhone": settings["business_phone"],
+            "businessAddress": settings["business_address"],
+            "notificationEmail": settings["owner_notification_email"],
+        }
+
+    return {
+        "banner": banner,
+        "google": google,
+        "settings": settings_view,
+        "flaggedCount": flagged_count,
+    }
+
+
+def to_settings_command(
+    *,
+    timeZone: str,
+    slotLengthMinutes: int,
+    businessPhone: str,
+    businessAddress: str,
+    notificationEmail: str,
+) -> dict:
+    """Map the posted settings form to the EX-WEB-17 canonical command."""
+    return {
+        "settings": {
+            "business_timezone": timeZone,
+            "slot_length_minutes": slotLengthMinutes,
+            "business_phone": businessPhone,
+            "business_address": businessAddress,
+            "owner_notification_email": notificationEmail,
+        }
+    }
+
+
+def to_field_errors_view(errors) -> dict:
+    """Map ``(field, code)`` validation pairs to the EX-WEB-6 ``fieldErrors`` view.
+
+    Accepts the canonical dicts (``{"field": ..., "code": ...}``) or ``(field, code)``
+    tuples; unknown pairs raise ``KeyError`` rather than silently dropping feedback.
+    """
+    field_errors: dict[str, str] = {}
+    for error in errors:
+        if isinstance(error, dict):
+            field, code = error["field"], error["code"]
+        else:
+            field, code = error[0], error[1]
+        output_field, message = _FIELD_ERROR_MESSAGES[(field, code)]
+        field_errors[output_field] = message
+    return {"fieldErrors": field_errors}

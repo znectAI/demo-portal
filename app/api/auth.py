@@ -128,6 +128,10 @@ def create_auth_router(settings: Settings) -> APIRouter:
             return JSONResponse(status_code=401, content=to_login_error_view("session_expired"))
         if session.role != "owner":
             raise HTTPException(status_code=403)
-        return {"email": session.account_email, "role": session.role}
+        return {
+            "email": session.account_email,
+            "role": session.role,
+            "csrfToken": session.csrf_token,
+        }
 
     return router

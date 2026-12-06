@@ -54,6 +54,7 @@ describe("RequireAuth", () => {
       kind: "authenticated",
       email: "owner@example.com",
       role: "owner",
+      csrfToken: "csrf-placeholder-value",
     });
     renderGuard();
     expect(await screen.findByText("Owner settings home")).toBeInTheDocument();

@@ -6,9 +6,10 @@
 // fetchSession (GET /ui/api/session, 200 -> an authenticated read, 401 -> either an
 // expired read when the body is EX-WEB-15, or an anonymous read). The global fetch is
 // replaced by a recorder, as in bff.test.ts.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fetchSession, login } from "./auth";
+import { getCsrfToken, setCsrfToken } from "./csrf";
 
 const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/;
 
@@ -74,6 +75,11 @@ function responseOf(status: number, body: unknown): Response {
   } as unknown as Response;
 }
 
+beforeEach(() => {
+  // The CSRF store is a module variable shared across the tests in this file.
+  setCsrfToken("");
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -101,6 +107,16 @@ describe("auth.login", () => {
 
     expect(result).toEqual({ csrfToken: CSRF_VALUE });
     expect(calls).toHaveLength(1);
+  });
+
+  it("[NFR-8] stores the csrf token returned by login", async () => {
+    installFetch(() =>
+      responseOf(200, { email: "owner@example.com", role: "owner", csrfToken: CSRF_VALUE }),
+    );
+
+    await login("owner@example.com", PHRASE, "123456");
+
+    expect(getCsrfToken()).toBe(CSRF_VALUE);
   });
 
   it("[UC-004.AC1] maps a 401 invalid body to a LoginError with kind and message", async () => {
@@ -136,14 +152,27 @@ describe("auth.fetchSession", () => {
     installFetch((call) => {
       expect(call.url).toBe("/ui/api/session");
       expect(call.headers["traceparent"]).toMatch(TRACEPARENT);
-      return responseOf(200, { email: "owner@example.com", role: "owner" });
+      return responseOf(200, { email: "owner@example.com", role: "owner", csrfToken: CSRF_VALUE });
     });
 
     await expect(fetchSession()).resolves.toEqual({
       kind: "authenticated",
       email: "owner@example.com",
       role: "owner",
+      csrfToken: CSRF_VALUE,
     });
+  });
+
+  it("[NFR-8] restores the csrf token from /session after a reload", async () => {
+    // A reload loses the in-memory token; fetchSession must re-read it from the BFF.
+    setCsrfToken("");
+    installFetch(() =>
+      responseOf(200, { email: "owner@example.com", role: "owner", csrfToken: CSRF_VALUE }),
+    );
+
+    await fetchSession();
+
+    expect(getCsrfToken()).toBe(CSRF_VALUE);
   });
 
   it("[UC-004.AC1] returns expired when the BFF rejects a session with sessionExpired", async () => {
