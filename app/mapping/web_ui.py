@@ -15,7 +15,7 @@ _SESSION_EXPIRED_MESSAGE = (
     "You were logged out after 8 hours without activity. Please log in again."
 )
 
-_DEFAULT_TIMEZONE = "Europe/Amsterdam"
+_DEFAULT_TIMEZONE = "America/New_York"
 
 # S-009: the P2 booking-form view model (EX-WEB-7) and shared field-error view (EX-WEB-6).
 _NOTE_MAX_LENGTH = 500

@@ -77,16 +77,16 @@ id: EX-WEB-1
 mapping: to_slot_list_view
 input:
   slots:
-    - start_time: "2026-12-01T09:00:00Z"
-      end_time: "2026-12-01T09:30:00Z"
-  timezone: "Europe/Amsterdam"
+    - start_time: "2026-12-01T14:00:00Z"
+      end_time: "2026-12-01T14:30:00Z"
+  timezone: "America/New_York"
 output:
   days:
     - date: "Tuesday 1 December"
-      times: ["10:00"]
+      times: ["09:00"]
       slots:
-        - start: "2026-12-01T09:00:00Z"
-          end: "2026-12-01T09:30:00Z"
+        - start: "2026-12-01T14:00:00Z"
+          end: "2026-12-01T14:30:00Z"
 ```
 
 ```yaml
@@ -95,12 +95,12 @@ mapping: to_booking_confirmation_view
 input:
   appointment:
     reference: "APT-0001"
-    start_time: "2026-12-01T09:00:00Z"
+    start_time: "2026-12-01T14:00:00Z"
     reminder_choice: "15_min"
 output:
   confirmation:
     reference: "APT-0001"
-    dateTime: "Monday 1 December, 09:00"
+    dateTime: "Tuesday 1 December, 09:00"
     cancelNote: "To cancel or change, please call 01234 567890"
 ```
 
@@ -113,7 +113,7 @@ input:
   phone: "01234 567890"
   note: ""
   reminder: "15_min"
-  slot: "2026-12-01T09:00:00Z"
+  slot: "2026-12-01T14:00:00Z"
 output:
   appointment_command:
     customer_name: "A. Customer"
@@ -121,8 +121,8 @@ output:
     customer_phone: "01234 567890"
     note: ""
     reminder_choice: "15_min"
-    start_time: "2026-12-01T09:00:00Z"
-    end_time: "2026-12-01T09:30:00Z"
+    start_time: "2026-12-01T14:00:00Z"
+    end_time: "2026-12-01T14:30:00Z"
 ```
 
 ```yaml
@@ -134,8 +134,8 @@ input:
       customer_name: "A. Customer"
       customer_phone: "01234 567890"
       customer_email: "customer@example.com"
-      start_time: "2026-12-04T14:00:00Z"
-  timezone: "Europe/Amsterdam"
+      start_time: "2026-12-04T19:00:00Z"
+  timezone: "America/New_York"
 output:
   flaggedAppointments:
     - name: "A. Customer"
@@ -152,7 +152,7 @@ id: EX-WEB-5
 mapping: to_slot_list_view
 input:
   slots: []
-  timezone: "Europe/Amsterdam"
+  timezone: "America/New_York"
   business_phone: "01234 567890"
 output:
   days: []
@@ -184,11 +184,11 @@ id: EX-WEB-7
 mapping: to_booking_form_view
 input:
   slot:
-    start_time: "2026-12-01T08:00:00Z"
-    end_time: "2026-12-01T08:30:00Z"
-  timezone: "Europe/Amsterdam"
+    start_time: "2026-12-01T14:00:00Z"
+    end_time: "2026-12-01T14:30:00Z"
+  timezone: "America/New_York"
 output:
-  slot: "2026-12-01T08:00:00Z"
+  slot: "2026-12-01T14:00:00Z"
   slotLabel: "Tuesday 1 December, 09:00"
   noteMaxLength: 500
   reminderOptions:
@@ -277,11 +277,11 @@ mapping: to_privacy_notice_view
 input:
   settings:
     business_phone: "01234 567890"
-    business_address: "1 Main Street, Amsterdam"
+    business_address: "1 Main Street, New York, NY 10001"
 output:
   contact:
     phone: "01234 567890"
-    address: "1 Main Street, Amsterdam"
+    address: "1 Main Street, New York, NY 10001"
   retentionMonths: 12
 ```
 
@@ -301,8 +301,8 @@ id: EX-WEB-14
 mapping: to_login_error_view
 input:
   outcome: locked
-  locked_until: "2026-12-01T13:35:00Z"
-  timezone: "Europe/Amsterdam"
+  locked_until: "2026-12-01T19:35:00Z"
+  timezone: "America/New_York"
   trace_id: "4bf92f3577b34da6a3ce929d0e0e4736"
 output:
   error:
@@ -327,10 +327,10 @@ id: EX-WEB-16
 mapping: to_settings_view
 input:
   settings:
-    business_timezone: "Europe/Amsterdam"
+    business_timezone: "America/New_York"
     slot_length_minutes: 30
     business_phone: "01234 567890"
-    business_address: "1 Main Street, Amsterdam"
+    business_address: "1 Main Street, New York, NY 10001"
     owner_notification_email: "owner@example.com"
   google_connection:
     calendar_id: "primary"
@@ -345,12 +345,12 @@ output:
     calendar: "primary"
     action: "Reconnect"
   settings:
-    timeZone: "Europe/Amsterdam"
+    timeZone: "America/New_York"
     timeZoneLocked: true
     slotLengthMinutes: 30
     slotLengthOptions: [15, 30, 45, 60]
     businessPhone: "01234 567890"
-    businessAddress: "1 Main Street, Amsterdam"
+    businessAddress: "1 Main Street, New York, NY 10001"
     notificationEmail: "owner@example.com"
   flaggedCount: 2
 ```
@@ -359,17 +359,17 @@ output:
 id: EX-WEB-17
 mapping: to_settings_command
 input:
-  timeZone: "Europe/Amsterdam"
+  timeZone: "America/New_York"
   slotLengthMinutes: 45
   businessPhone: "01234 567890"
-  businessAddress: "1 Main Street, Amsterdam"
+  businessAddress: "1 Main Street, New York, NY 10001"
   notificationEmail: "owner@example.com"
 output:
   settings:
-    business_timezone: "Europe/Amsterdam"
+    business_timezone: "America/New_York"
     slot_length_minutes: 45
     business_phone: "01234 567890"
-    business_address: "1 Main Street, Amsterdam"
+    business_address: "1 Main Street, New York, NY 10001"
     owner_notification_email: "owner@example.com"
 ```
 
@@ -379,17 +379,17 @@ mapping: to_privacy_search_view
 input:
   email: "Customer@Example.com"
   now: "2026-11-28T09:00:00Z"
-  timezone: "Europe/Amsterdam"
+  timezone: "America/New_York"
   appointments:
     - reference: "APT-0007"
-      start_time: "2026-12-01T08:00:00Z"
+      start_time: "2026-12-01T14:00:00Z"
       status: Booked
       customer_name: "A. Customer"
       customer_email: "customer@example.com"
       customer_phone: "01234 567890"
       note: ""
     - reference: "APT-0003"
-      start_time: "2026-11-04T10:00:00Z"
+      start_time: "2026-11-04T16:00:00Z"
       status: Cancelled
       customer_name: "A. Customer"
       customer_email: "customer@example.com"
@@ -400,14 +400,14 @@ output:
   count: 2
   appointments:
     - reference: "APT-0007"
-      dateTime: "Monday 1 December, 09:00"
+      dateTime: "Tuesday 1 December, 09:00"
       status: "Booked"
       upcoming: true
       name: "A. Customer"
       phone: "01234 567890"
       note: ""
     - reference: "APT-0003"
-      dateTime: "Tuesday 4 November, 11:00"
+      dateTime: "Wednesday 4 November, 11:00"
       status: "Cancelled"
       upcoming: false
       name: "A. Customer"
@@ -423,7 +423,7 @@ mapping: to_privacy_export
 input:
   appointments:
     - reference: "APT-0007"
-      start_time: "2026-12-01T08:00:00Z"
+      start_time: "2026-12-01T14:00:00Z"
       status: Booked
       customer_name: "A. Customer"
       customer_email: "customer@example.com"
@@ -431,12 +431,12 @@ input:
       note: ""
       reminder_choice: "15_min"
       created_at: "2026-11-27T15:12:00Z"
-  timezone: "Europe/Amsterdam"
+  timezone: "America/New_York"
 output:
   fileName: "customer-data.csv"
   header: [reference, date_time, status, name, email, phone, note, reminder, created]
   rows:
-    - ["APT-0007", "2026-12-01 09:00", "Booked", "A. Customer", "customer@example.com", "01234 567890", "", "15 minutes before", "2026-11-27 16:12"]
+    - ["APT-0007", "2026-12-01 09:00", "Booked", "A. Customer", "customer@example.com", "01234 567890", "", "15 minutes before", "2026-11-27 10:12"]
 ```
 
 ```yaml
