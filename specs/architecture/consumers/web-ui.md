@@ -66,6 +66,10 @@ Every error view model except field messages carries `reference`, the first 8 ch
 request's trace id, and the UI shows it with the message (P-ADR-007, CR-2); an unexpected error is
 EX-WEB-21.
 
+The slot list (EX-WEB-1) gives each day its display `times` and, in the same order, the `slots`
+they stand for as UTC `start`/`end` instants: the UI shows the times and sends the chosen slot's
+instants on, so nothing is rebuilt from local display strings (S-009).
+
 ## Mapping
 
 ```yaml
@@ -78,8 +82,11 @@ input:
   timezone: "Europe/Amsterdam"
 output:
   days:
-    - date: "Monday 1 December"
-      times: ["09:00", "09:30"]
+    - date: "Tuesday 1 December"
+      times: ["10:00"]
+      slots:
+        - start: "2026-12-01T09:00:00Z"
+          end: "2026-12-01T09:30:00Z"
 ```
 
 ```yaml

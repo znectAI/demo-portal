@@ -127,7 +127,10 @@ def test_session_endpoint_returns_owner(applied_migrations):
         assert _login(client, seed=creation).status_code == 200
         response = client.get("/ui/api/session")
     assert response.status_code == 200
-    assert response.json() == {"email": EMAIL, "role": "owner"}
+    body = response.json()
+    assert body["email"] == EMAIL
+    assert body["role"] == "owner"
+    assert body["csrfToken"]
 
 
 @pytest.mark.req("UC-004.AC1")

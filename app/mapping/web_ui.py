@@ -28,14 +28,6 @@ _REMINDER_OPTIONS = [
 ]
 
 # Canonical ``(field, code)`` → (form field name, EX-WEB-6 message). Only these three map.
-_FIELD_ERROR_MESSAGES = {
-    ("customer_name", "length"): ("name", "Enter a name of 2 to 100 characters."),
-    ("customer_email", "invalid_email"): (
-        "email",
-        "Enter a valid email address, like name@example.com.",
-    ),
-    ("note", "too_long"): ("note", "Keep the note to 500 characters or fewer."),
-}
 
 
 def _as_aware(value: datetime | str) -> datetime:
@@ -137,23 +129,6 @@ def to_slot_list_view(
     }
 
 
-def to_field_errors_view(errors) -> dict:
-    """Map canonical ``{field, code}`` errors to the EX-WEB-6 field-error view model.
-
-    ``errors`` is a sequence of dicts with canonical ``field`` (``customer_name`` |
-    ``customer_email`` | ``note``) and ``code`` (``length`` | ``invalid_email`` |
-    ``too_long``). The three defined pairs map byte-for-byte to the form's field name and
-    EX-WEB-6 message; every other ``(field, code)`` pair is skipped.
-    """
-    field_errors: dict[str, str] = {}
-    for error in errors:
-        mapped = _FIELD_ERROR_MESSAGES.get((error["field"], error["code"]))
-        if mapped is not None:
-            form_field, message = mapped
-            field_errors[form_field] = message
-    return {"fieldErrors": field_errors}
-
-
 def to_booking_form_view(*, slot, timezone: str) -> dict:
     """Map a chosen slot to the EX-WEB-7 booking-form view model.
 
@@ -170,3 +145,116 @@ def to_booking_form_view(*, slot, timezone: str) -> dict:
         "reminderOptions": _REMINDER_OPTIONS,
         "privacyNoticeUrl": _PRIVACY_NOTICE_URL,
     }
+
+
+# --- S-013 settings views (EX-WEB-16 / EX-WEB-17) and shared field errors (EX-WEB-6) ---
+
+_RECONNECT_GOOGLE_MESSAGE = (
+    "Google Calendar is disconnected, so new bookings can't reach it. Reconnect it."
+)
+
+_SLOT_LENGTH_OPTIONS = [15, 30, 45, 60]
+_DEFAULT_SLOT_LENGTH = 30
+
+_FIELD_ERROR_MESSAGES: dict[tuple[str, str], tuple[str, str]] = {
+    ("customer_name", "length"): ("name", "Enter a name of 2 to 100 characters."),
+    ("customer_email", "invalid_email"): (
+        "email",
+        "Enter a valid email address, like name@example.com.",
+    ),
+    ("note", "too_long"): ("note", "Keep the note to 500 characters or fewer."),
+    ("slot_length_minutes", "invalid"): (
+        "slotLengthMinutes",
+        "Choose an appointment length of 15, 30, 45 or 60 minutes.",
+    ),
+    ("business_timezone", "invalid"): ("timeZone", "Choose a valid time zone."),
+}
+
+
+def to_settings_view(*, settings, google_connection, flagged_count) -> dict:
+    """Map the three settings reads to the EX-WEB-16 view model.
+
+    ``settings`` and ``google_connection`` are the canonical models' ``.model_dump()``
+    dicts (or ``None``); ``flagged_count`` is the upcoming-flagged appointment count.
+    ``banner`` is the reconnect call-to-action whenever a connection row exists but is
+    not ``connected``; a missing row renders the "not connected" connect state.
+    """
+    banner = None
+    google = {"status": "Not connected", "calendar": "", "action": "Connect"}
+    if google_connection is not None:
+        connected = google_connection.get("connection_status") == "connected"
+        google = {
+            "status": "Connected" if connected else "Disconnected",
+            "calendar": google_connection.get("calendar_id", ""),
+            "action": "Reconnect",
+        }
+        if not connected:
+            banner = {"kind": "reconnectGoogle", "message": _RECONNECT_GOOGLE_MESSAGE}
+
+    if settings is None:
+        settings_view = {
+            "timeZone": "",
+            "timeZoneLocked": False,
+            "slotLengthMinutes": _DEFAULT_SLOT_LENGTH,
+            "slotLengthOptions": list(_SLOT_LENGTH_OPTIONS),
+            "businessPhone": "",
+            "businessAddress": "",
+            "notificationEmail": "",
+        }
+    else:
+        settings_view = {
+            "timeZone": settings["business_timezone"],
+            "timeZoneLocked": True,
+            "slotLengthMinutes": settings["slot_length_minutes"],
+            "slotLengthOptions": list(_SLOT_LENGTH_OPTIONS),
+            "businessPhone": settings["business_phone"],
+            "businessAddress": settings["business_address"],
+            "notificationEmail": settings["owner_notification_email"],
+        }
+
+    return {
+        "banner": banner,
+        "google": google,
+        "settings": settings_view,
+        "flaggedCount": flagged_count,
+    }
+
+
+def to_settings_command(
+    *,
+    timeZone: str,
+    slotLengthMinutes: int,
+    businessPhone: str,
+    businessAddress: str,
+    notificationEmail: str,
+) -> dict:
+    """Map the posted settings form to the EX-WEB-17 canonical command."""
+    return {
+        "settings": {
+            "business_timezone": timeZone,
+            "slot_length_minutes": slotLengthMinutes,
+            "business_phone": businessPhone,
+            "business_address": businessAddress,
+            "owner_notification_email": notificationEmail,
+        }
+    }
+
+
+def to_field_errors_view(errors) -> dict:
+    """Map ``(field, code)`` validation pairs to the EX-WEB-6 ``fieldErrors`` view.
+
+    Accepts the canonical dicts (``{"field": ..., "code": ...}``) or ``(field, code)``
+    tuples. Each defined pair maps byte-for-byte to the form's field name and EX-WEB-6
+    message; any other pair is skipped.
+    """
+    field_errors: dict[str, str] = {}
+    for error in errors:
+        if isinstance(error, dict):
+            field, code = error["field"], error["code"]
+        else:
+            field, code = error[0], error[1]
+        mapped = _FIELD_ERROR_MESSAGES.get((field, code))
+        if mapped is not None:
+            output_field, message = mapped
+            field_errors[output_field] = message
+    return {"fieldErrors": field_errors}
