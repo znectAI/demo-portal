@@ -67,10 +67,17 @@ def test_slots_returns_200_with_mapped_days(applied_migrations):
     assert body["days"]
     assert "noSlots" not in body
     for day in body["days"]:
-        assert set(day) == {"date", "times"}
+        assert set(day) == {"date", "times", "slots"}
         assert isinstance(day["date"], str)
         assert day["times"]
         assert all(re.fullmatch(r"\d{2}:\d{2}", time) for time in day["times"])
+        # ``slots`` mirrors ``times`` by index (P1 hands ``slots[i]`` to the ``times[i]``
+        # button), each an ISO/Z UTC instant pair.
+        assert len(day["slots"]) == len(day["times"])
+        for slot in day["slots"]:
+            assert set(slot) == {"start", "end"}
+            assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", slot["start"])
+            assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", slot["end"])
 
 
 @pytest.mark.req("UC-001.AC11")
@@ -95,6 +102,95 @@ def test_slots_missing_settings_returns_500(applied_migrations):
     app = create_app(Settings(database_url=applied_migrations))
     with TestClient(app, base_url="https://testserver", raise_server_exceptions=False) as client:
         response = client.get("/ui/api/slots")
+
+    assert response.status_code == 500
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert set(response.json()) == {"traceId"}
+
+
+# ------------------------------------------------------------------- GET /ui/api/booking-form
+
+_START = "2026-12-01T08:00:00Z"
+_END = "2026-12-01T08:30:00Z"
+
+_BOOKING_FORM_REMINDER_OPTIONS = [
+    {"value": "15_min", "label": "15 minutes before", "default": True},
+    {"value": "1_hour", "label": "1 hour before", "default": False},
+    {"value": "24_hours", "label": "24 hours before", "default": False},
+    {"value": "none", "label": "No reminder", "default": False},
+]
+
+
+@pytest.mark.req("EX-WEB-7")
+def test_booking_form_returns_200_with_form_view(applied_migrations):
+    _seed_settings(applied_migrations)
+
+    with _client(applied_migrations) as client:
+        response = client.get("/ui/api/booking-form", params={"start": _START, "end": _END})
+
+    assert response.status_code == 200
+    # Amsterdam is UTC+1 in December: 08:00Z renders as 09:00 local on Tuesday 1 December.
+    assert response.json() == {
+        "slot": "2026-12-01T08:00:00Z",
+        "slotLabel": "Tuesday 1 December, 09:00",
+        "noteMaxLength": 500,
+        "reminderOptions": _BOOKING_FORM_REMINDER_OPTIONS,
+        "privacyNoticeUrl": "/privacy",
+    }
+
+
+@pytest.mark.req("EX-WEB-7")
+def test_booking_form_accepts_plus_00_00_offset(applied_migrations):
+    _seed_settings(applied_migrations)
+
+    with _client(applied_migrations) as client:
+        response = client.get(
+            "/ui/api/booking-form",
+            params={"start": "2026-12-01T08:00:00+00:00", "end": "2026-12-01T08:30:00+00:00"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["slot"] == "2026-12-01T08:00:00Z"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},  # both missing
+        {"start": _START},  # end missing
+        {"end": _END},  # start missing
+        {"start": "2026-12-01", "end": _END},  # start is a date, not an instant
+        {"start": _START, "end": "2026-12-01"},  # end is a date, not an instant
+        {"start": "not-a-time", "end": _END},  # start garbage
+        {"start": _START, "end": "not-a-time"},  # end garbage
+        {"start": "2026-12-01T08:00:00+01:00", "end": _END},  # start has a non-UTC offset
+    ],
+    ids=[
+        "missing-both",
+        "missing-end",
+        "missing-start",
+        "start-date-only",
+        "end-date-only",
+        "start-garbage",
+        "end-garbage",
+        "start-non-utc-offset",
+    ],
+)
+def test_booking_form_invalid_start_end_returns_422(applied_migrations, params):
+    _seed_settings(applied_migrations)
+
+    with _client(applied_migrations) as client:
+        response = client.get("/ui/api/booking-form", params=params)
+
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
+
+
+def test_booking_form_missing_settings_returns_500(applied_migrations):
+    _clear_settings(applied_migrations)
+    app = create_app(Settings(database_url=applied_migrations))
+    with TestClient(app, base_url="https://testserver", raise_server_exceptions=False) as client:
+        response = client.get("/ui/api/booking-form", params={"start": _START, "end": _END})
 
     assert response.status_code == 500
     assert response.headers["content-type"].startswith("application/problem+json")

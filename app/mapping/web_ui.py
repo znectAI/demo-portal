@@ -17,6 +17,18 @@ _SESSION_EXPIRED_MESSAGE = (
 
 _DEFAULT_TIMEZONE = "Europe/Amsterdam"
 
+# S-009: the P2 booking-form view model (EX-WEB-7) and shared field-error view (EX-WEB-6).
+_NOTE_MAX_LENGTH = 500
+_PRIVACY_NOTICE_URL = "/privacy"
+_REMINDER_OPTIONS = [
+    {"value": "15_min", "label": "15 minutes before", "default": True},
+    {"value": "1_hour", "label": "1 hour before", "default": False},
+    {"value": "24_hours", "label": "24 hours before", "default": False},
+    {"value": "none", "label": "No reminder", "default": False},
+]
+
+# Canonical ``(field, code)`` → (form field name, EX-WEB-6 message). Only these three map.
+
 
 def _as_aware(value: datetime | str) -> datetime:
     """Normalise a UTC datetime or ISO-8601/Z string to an aware UTC datetime."""
@@ -34,6 +46,11 @@ def _local_hhmm(locked_until: datetime | str, timezone: str) -> str:
     """Render the lock deadline as local ``HH:MM`` in ``timezone``."""
     local = _as_aware(locked_until).astimezone(ZoneInfo(timezone))
     return local.strftime("%H:%M")
+
+
+def _iso_z(value: datetime | str) -> str:
+    """Render an instant as an RFC 3339 UTC ``...T..:..:..Z`` string."""
+    return _as_aware(value).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def to_login_error_view(
@@ -75,14 +92,18 @@ def to_slot_list_view(
     Slots are duck-typed (``.start_time``/``.end_time`` as aware UTC instants); each
     start is re-expressed in the business ``timezone`` and grouped under its local day
     as ``"Weekday D Month"`` with local ``HH:MM`` times, grouped ascending by day and
-    chronologically within a day. An empty list renders the EX-WEB-5 empty state
-    (``days: []`` plus ``noSlots`` with the message and business phone).
+    chronologically within a day. Each day also carries the raw UTC bounds in ``slots``,
+    parallel to ``times`` by index, so P1 can hand ``slots[i]`` to the ``times[i]``
+    button. An empty list renders the EX-WEB-5 empty state (``days: []`` plus ``noSlots``
+    with the message and business phone).
     """
     zone = ZoneInfo(timezone)
-    days: dict[date, list[str]] = {}
+    days: dict[date, list[tuple[datetime, datetime, str]]] = {}
     for slot in slots:
-        local_start = slot.start_time.astimezone(zone)
-        days.setdefault(local_start.date(), []).append(local_start.strftime("%H:%M"))
+        start = _as_aware(slot.start_time)
+        end = _as_aware(slot.end_time)
+        local_start = start.astimezone(zone)
+        days.setdefault(local_start.date(), []).append((start, end, local_start.strftime("%H:%M")))
 
     if not days:
         return {
@@ -95,9 +116,34 @@ def to_slot_list_view(
 
     return {
         "days": [
-            {"date": f"{day:%A} {day.day} {day:%B}", "times": sorted(times)}
-            for day, times in sorted(days.items())
+            {
+                "date": f"{day:%A} {day.day} {day:%B}",
+                "times": [hhmm for _, _, hhmm in sorted(entries, key=lambda row: row[0])],
+                "slots": [
+                    {"start": _iso_z(start), "end": _iso_z(end)}
+                    for start, end, _ in sorted(entries, key=lambda row: row[0])
+                ],
+            }
+            for day, entries in sorted(days.items())
         ]
+    }
+
+
+def to_booking_form_view(*, slot, timezone: str) -> dict:
+    """Map a chosen slot to the EX-WEB-7 booking-form view model.
+
+    ``slot`` is duck-typed (``.start_time``/``.end_time`` as aware UTC instants). The
+    returned ``slot`` stays the UTC instant; only ``slotLabel`` is re-expressed in the
+    business ``timezone`` as ``"Weekday D Month, HH:MM"`` (un-padded day, local time).
+    """
+    zone = ZoneInfo(timezone)
+    local_start = _as_aware(slot.start_time).astimezone(zone)
+    return {
+        "slot": _iso_z(slot.start_time),
+        "slotLabel": f"{local_start:%A} {local_start.day} {local_start:%B}, {local_start:%H:%M}",
+        "noteMaxLength": _NOTE_MAX_LENGTH,
+        "reminderOptions": _REMINDER_OPTIONS,
+        "privacyNoticeUrl": _PRIVACY_NOTICE_URL,
     }
 
 
@@ -198,7 +244,8 @@ def to_field_errors_view(errors) -> dict:
     """Map ``(field, code)`` validation pairs to the EX-WEB-6 ``fieldErrors`` view.
 
     Accepts the canonical dicts (``{"field": ..., "code": ...}``) or ``(field, code)``
-    tuples; unknown pairs raise ``KeyError`` rather than silently dropping feedback.
+    tuples. Each defined pair maps byte-for-byte to the form's field name and EX-WEB-6
+    message; any other pair is skipped.
     """
     field_errors: dict[str, str] = {}
     for error in errors:
@@ -206,6 +253,8 @@ def to_field_errors_view(errors) -> dict:
             field, code = error["field"], error["code"]
         else:
             field, code = error[0], error[1]
-        output_field, message = _FIELD_ERROR_MESSAGES[(field, code)]
-        field_errors[output_field] = message
+        mapped = _FIELD_ERROR_MESSAGES.get((field, code))
+        if mapped is not None:
+            output_field, message = mapped
+            field_errors[output_field] = message
     return {"fieldErrors": field_errors}

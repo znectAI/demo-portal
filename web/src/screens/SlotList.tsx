@@ -1,14 +1,22 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 
 import { ErrorView } from "../components/ErrorView";
 import { BffError, bffGet } from "../lib/bff";
+import { setSlot } from "../lib/booking";
+
+/** A single offerable slot's UTC bounds, carried from P1 to P2 (EX-WEB-1 `slots[i]`). */
+interface SlotBounds {
+  start: string;
+  end: string;
+}
 
 /** The `/ui/api/slots` view model (EX-WEB-1 grouped days / EX-WEB-5 empty state). */
 interface SlotListView {
-  days: Array<{ date: string; times: string[] }>;
+  days: Array<{ date: string; times: string[]; slots: SlotBounds[] }>;
   noSlots?: { message: string; businessPhone: string | null };
 }
 
@@ -32,7 +40,10 @@ function EmptyState(props: { message: string; businessPhone: string | null }): J
 }
 
 /** The grouped day/time grid: a heading per day, one button per offered time. */
-function SlotDays(props: { days: SlotListView["days"] }): JSX.Element {
+function SlotDays(props: {
+  days: SlotListView["days"];
+  onSelect: (slot: SlotBounds) => void;
+}): JSX.Element {
   return (
     <>
       {props.days.map((day) => (
@@ -40,8 +51,13 @@ function SlotDays(props: { days: SlotListView["days"] }): JSX.Element {
           <Typography component="h2" variant="h6">
             {day.date}
           </Typography>
-          {day.times.map((time) => (
-            <Button key={time} variant="outlined" aria-label={`${day.date}, ${time}`}>
+          {day.times.map((time, index) => (
+            <Button
+              key={time}
+              variant="outlined"
+              aria-label={`${day.date}, ${time}`}
+              onClick={() => props.onSelect(day.slots[index])}
+            >
               {time}
             </Button>
           ))}
@@ -58,7 +74,13 @@ function SlotDays(props: { days: SlotListView["days"] }): JSX.Element {
  * generic unexpected-error view (EX-WEB-21).
  */
 export function SlotList(): JSX.Element {
+  const navigate = useNavigate();
   const [state, setState] = useState<ScreenState>({ kind: "loading" });
+
+  function handleSelectSlot(slot: SlotBounds): void {
+    setSlot(slot);
+    navigate("/book/details");
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -104,7 +126,7 @@ export function SlotList(): JSX.Element {
       ) : null}
 
       {state.kind === "ready" && state.view.noSlots === undefined ? (
-        <SlotDays days={state.view.days} />
+        <SlotDays days={state.view.days} onSelect={handleSelectSlot} />
       ) : null}
     </Box>
   );
