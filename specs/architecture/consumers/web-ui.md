@@ -189,7 +189,7 @@ input:
   timezone: "Europe/Amsterdam"
 output:
   slot: "2026-12-01T08:00:00Z"
-  slotLabel: "Monday 1 December, 09:00"
+  slotLabel: "Tuesday 1 December, 09:00"
   noteMaxLength: 500
   reminderOptions:
     - value: "15_min"
