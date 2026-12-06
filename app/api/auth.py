@@ -23,7 +23,7 @@ from app.service import owner_auth
 
 # Until S-013 persists the real business time zone, EX-WEB-14's locked message uses
 # the spec's example zone (S-007).
-_DEFAULT_TIMEZONE = "Europe/Amsterdam"
+_DEFAULT_TIMEZONE = "America/New_York"
 
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 

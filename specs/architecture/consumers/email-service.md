@@ -51,15 +51,15 @@ mapping: to_confirmation_email
 input:
   appointment:
     customer_email: "customer@example.com"
-    start_time: "2026-12-01T09:00:00Z"
+    start_time: "2026-12-01T14:00:00Z"
     reference: "APT-0001"
-  timezone: "Europe/Amsterdam"
+  timezone: "America/New_York"
   business_phone: "01234 567890"
 output:
   to: "customer@example.com"
   subject: "Your appointment is confirmed"
-  text_body: "Your appointment is on Monday 1 December at 09:00. Reference APT-0001."
-  html_body: "<p>Your appointment is on Monday 1 December at <b>09:00</b>. Reference APT-0001.</p>"
+  text_body: "Your appointment is on Tuesday 1 December at 09:00. Reference APT-0001."
+  html_body: "<p>Your appointment is on Tuesday 1 December at <b>09:00</b>. Reference APT-0001.</p>"
   attachment:
     name: "appointment.ics"
     content_type: "text/calendar"

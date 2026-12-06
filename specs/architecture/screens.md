@@ -64,12 +64,12 @@ than field messages end with that reference.
 ┌──────────────────────────────────┐
 │ Book an appointment              │
 │ 30-minute appointment            │
-│ Times shown in Amsterdam time    │
+│ Times shown in Eastern time      │
 ├──────────────────────────────────┤
-│ Monday 1 December                │
+│ Tuesday 1 December               │
 │ [09:00] [09:30] [10:00] [10:30]  │
 │ [11:00] [14:00] [14:30]          │
-│ Tuesday 2 December               │
+│ Wednesday 2 December             │
 │ [09:00] [09:30] [13:00]          │
 │ ...           (30 days, by day)  │
 │ [ Show more days ]               │
@@ -89,7 +89,7 @@ States
 ```text
 ┌──────────────────────────────────┐
 │ < Change time                    │
-│ Monday 1 December, 09:00         │
+│ Tuesday 1 December, 09:00        │
 ├──────────────────────────────────┤
 │ Name *                           │
 │ [______________________________] │
@@ -123,7 +123,7 @@ States
 ┌──────────────────────────────────┐
 │ Check your appointment           │
 ├──────────────────────────────────┤
-│ When     Monday 1 December, 09:00│
+│ When    Tuesday 1 December, 09:00│
 │ Name     A. Customer             │
 │ Email    customer@example.com    │
 │ Phone    01234 567890            │
@@ -151,7 +151,7 @@ States
 ┌──────────────────────────────────┐
 │ ✓ You're booked                  │
 ├──────────────────────────────────┤
-│ Monday 1 December, 09:00         │
+│ Tuesday 1 December, 09:00        │
 │ Reference APT-0001               │
 │                                  │
 │ A confirmation email is on its   │
@@ -177,7 +177,7 @@ States
 │ details are removed.             │
 │ To see or delete your data:      │
 │ call 01234 567890 or write to    │
-│ 1 Main Street, Amsterdam.        │
+│ 1 Main Street, New York, NY.     │
 └──────────────────────────────────┘
 ```
 
@@ -219,7 +219,7 @@ States
 │ [ Reconnect ]                    │
 ├──────────────────────────────────┤
 │ Bookings                         │
-│ Time zone  Europe/Amsterdam      │  ← a select until first saved,
+│ Time zone  America/New_York      │  ← a select until first saved,
 │                                  │    then read-only
 │ Appointment length               │
 │ [ 30 minutes          v ]        │
@@ -290,7 +290,7 @@ States
 - Field errors are text under the field, linked with `aria-describedby`; on submit, focus moves to
   the first field with an error. Page-level messages (slot taken, limit, locked) are in a
   `role="alert"` region.
-- Slot buttons are real buttons with an accessible name ("Monday 1 December, 09:00"); the time
+- Slot buttons are real buttons with an accessible name ("Tuesday 1 December, 09:00"); the time
   list is grouped under a heading per day.
 - Touch targets are at least 44 × 44 px; nothing scrolls sideways at 360 px; text contrast is at
   least 4.5:1.
