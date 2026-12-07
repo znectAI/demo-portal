@@ -14,6 +14,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
+
+from app.canonical import AppointmentStatus, ReminderChoice
+from app.mapping.email_service import to_confirmation_email
+from app.repository import tables
 from app.service.booking import (
     BookingCommand,
     BookingError,
@@ -25,10 +29,6 @@ from app.service.booking import (
     book,
     load_google_credentials,
 )
-
-from app.canonical import AppointmentStatus, ReminderChoice
-from app.mapping.email_service import to_confirmation_email
-from app.repository import tables
 from app.service.busy_cache import BusyInterval
 from app.service.secret_crypto import encrypt_secret
 
