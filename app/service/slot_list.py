@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from app.canonical.models import Settings
 from app.repository import db
 from app.repository import settings as settings_repo
+from app.repository.appointments import load_booked_intervals
 from app.service.busy_cache import BusyInterval
 from app.service.times import local_to_utc
 
@@ -90,11 +91,24 @@ def get_settings(database_url: str) -> Settings:
 
 
 def list_slots(database_url: str, now: datetime, busy: Sequence[BusyInterval] = ()) -> list[Slot]:
-    """Load the settings row, then compute the slot grid around local ``now``."""
+    """Load the settings row, merge Booked intervals into ``busy``, then compute the grid.
+
+    Booked slots drop out of the offer list (server half of UC-001.AC2/AC5): the Booked
+    ``(start, end)`` pairs inside the window are added to any caller-supplied busy
+    intervals before ``compute_slots`` filters on overlap. ``now`` is a naive local
+    datetime (the same wall clock ``compute_slots`` expects).
+    """
     settings = get_settings(database_url)
+    since = local_to_utc(now, settings.business_timezone)
+    until = local_to_utc(now + timedelta(days=_WINDOW_DAYS), settings.business_timezone)
+    with db.transaction(database_url) as conn:
+        booked = load_booked_intervals(conn, since, until)
+
+    busy_intervals = list(busy)
+    busy_intervals.extend(BusyInterval(start=start, end=end) for start, end in booked)
     return compute_slots(
         timezone=settings.business_timezone,
         slot_length_minutes=settings.slot_length_minutes,
         now=now,
-        busy=busy,
+        busy=busy_intervals,
     )
