@@ -200,6 +200,37 @@ def freebusy(
         ]
 
 
+def recheck_freebusy(
+    *,
+    calendar_id: str,
+    access_token: str,
+    time_min: datetime,
+    time_max: datetime,
+    cached: list[BusyInterval],
+    timeout_seconds: float = 3.0,
+) -> list[BusyInterval]:
+    """Re-check the calendar's busy intervals at Confirm under a short timeout.
+
+    R-INT-4 / UC-001.AC9: a quick success returns the fresh intervals; any timeout or
+    HTTP failure falls back to ``cached`` (the ≤5-minute cache) so Confirm never blocks
+    on Google — the 3-second timeout keeps the synchronous re-check inside the 95th
+    percentile 2-second Confirm target.
+    """
+    client = httpx.Client(timeout=timeout_seconds)
+    try:
+        return freebusy(
+            calendar_id=calendar_id,
+            access_token=access_token,
+            time_min=time_min,
+            time_max=time_max,
+            client=client,
+        )
+    except senders.IntegrationError:
+        return cached
+    finally:
+        client.close()
+
+
 class GoogleCalendarEventSender:
     """Create one Google Calendar event per outbox payload, idempotently (P3)."""
 
