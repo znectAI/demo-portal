@@ -208,27 +208,47 @@ stories:
       (optional, 500 max), the reminder options with default 15 minutes, and the shared field-error
       view EX-WEB-6 with EX-WEB-7's form view model and aria-describedby. Validates length/format
       on the client and maps BFF field errors; nothing is saved. The privacy-notice link is added
-      with P5 in S-022; position/slot state carries in browser memory to P3 (S-010).
+      with P5 in S-022; position/slot state carries in browser memory to P3 (S-026).
   - id: S-010
-    title: Book an appointment — P3 review, booking command, confirmation email, P4 booked
+    title: Book an appointment — booking command, API and confirmation email
     milestone: M2
     parent: UC-001
-    delivers: [UC-001.AC2, UC-001.AC5, UC-001.AC7, UC-001.AC9, UC-001.AC13, UC-001.AC14]
+    delivers: [UC-001.AC7, UC-001.AC9, UC-001.AC13, UC-001.AC14]
     design: [INV-1, INV-3, EX-WEB-2, EX-WEB-3, EX-WEB-8, EX-WEB-9]
     depends_on: [S-002, S-003, S-004, S-005, S-006, S-008, S-009]
-    size: {files: 14, diff_lines: 495}
+    size: {files: 11, diff_lines: 480}
     notes: >
+      Server side only, nothing under web/: the P3 review and P4 confirmation screens are S-026.
       The booking command service: re-check the slot is still free (portal INV-1 and Google
       free/busy with the 3-second timeout falling back to the cached interval, UC-001.AC9), save
       the appointment as Booked with a unique reference, enforce the 2-upcoming-per-email limit
-      (INV-3), and enqueue the confirmation email and Google event outbox rows after commit. Builds
-      the P3 review screen (renders the invisible CAPTCHA and sends captchaToken) with EX-WEB-3,
-      the slot-taken EX-WEB-8 and limit EX-WEB-9 states, and the P4 confirmation screen EX-WEB-2.
-      The confirmation email retry/log (UC-001.AC14), the two-customers-one-slot outcome
-      (UC-001.AC5) and the daylight-saving save (UC-001.AC13: stored in UTC with the correct
-      offset using the S-008 conversion, and the confirmation email shown at 10:00 local) are
-      tested here; the Google event and reminder halves of AC13 re-check the conversion in S-011
-      and S-017, the Google event status and retries are S-011, and the anti-abuse checks S-012.
+      (INV-3), and enqueue the confirmation email and Google event outbox rows after commit. Adds
+      the BFF booking route with the EX-WEB-3 command mapping and the EX-WEB-2, slot-taken
+      EX-WEB-8 and limit EX-WEB-9 responses, and drops booked slots from the slot list. The route
+      accepts captchaToken and ignores it. The confirmation email retry/log (UC-001.AC14) and the
+      daylight-saving save (UC-001.AC13: stored in UTC with the correct offset using the S-008
+      conversion, and the confirmation email shown at 10:00 local) are tested here, as is the
+      server half of UC-001.AC2 and UC-001.AC5 (saved as Booked, slot no longer offered, one
+      winner for two confirms); S-026 completes and delivers those two. The Google event and
+      reminder halves of AC13 re-check the conversion in S-011 and S-017, the Google event status
+      and retries are S-011, and the anti-abuse checks S-012.
+
+  - id: S-026
+    title: Book an appointment — P3 review and P4 confirmation screens
+    milestone: M2
+    parent: UC-001
+    delivers: [UC-001.AC2, UC-001.AC5]
+    design: [EX-WEB-2, EX-WEB-3, EX-WEB-8, EX-WEB-9]
+    depends_on: [S-009, S-010]
+    size: {files: 7, diff_lines: 350}
+    notes: >
+      Web side only: the booking route and its responses exist from S-010. Builds the P3 review
+      screen (renders the invisible CAPTCHA and sends captchaToken) posting the EX-WEB-3 request,
+      the P4 confirmation screen from EX-WEB-2 (date, time, reference and the "to cancel or
+      change, please call" note), the slot-taken state (EX-WEB-8: message, slot list refreshed,
+      entered details kept) and the limit state (EX-WEB-9). The rate-limited and CAPTCHA-failed
+      views are S-012.
+
   - id: S-011
     title: Google Calendar event sync — send, retries and alerts
     milestone: M2
@@ -250,14 +270,14 @@ stories:
     parent: UC-001
     delivers: [UC-001.AC12]
     design: [NFR-9, EX-WEB-10, EX-WEB-11]
-    depends_on: [S-010]
+    depends_on: [S-010, S-026]
     size: {files: 7, diff_lines: 360}
     notes: >
       The BFF-side anti-abuse checks on Confirm: at most 10 booking attempts per IP per hour (an
       in-memory sliding window, consistent with the single-process assumption) and the CAPTCHA
       token verify against Cloudflare Turnstile before the request is mapped, per consumers/web-ui.
       Builds the P3 rate-limited (EX-WEB-10) and CAPTCHA-failed (EX-WEB-11) error views and the
-      NFR-9 tests; the token is rendered and sent by P3 in S-010, never reaching the booking
+      NFR-9 tests; the token is rendered and sent by P3 in S-026, never reaching the booking
       command.
   - id: S-024
     title: Owner settings — business details and flagged appointments (full O2)

@@ -14,4 +14,5 @@ says what it was made from. Rows are never removed: an old baseline is marked su
 | use-cases-v1 | — | recorded before the manifest | — | — | superseded by use-cases-v2 |
 | design-v2 | 2026-12-02 | use-cases-v5 | CR-2 | Ravi (business owner), by hand on merge (no gate run) | current |
 | design-v1 | 2026-12-01 | use-cases-v4 | — | znectAI architect (technical reviewer (znectAI)), gate 2 | superseded by design-v2 |
-| plan-v1 | 2026-12-03 | design-v2 | — | Ravi (business owner), gate 3 | current |
+| plan-v1 | 2026-12-03 | design-v2 | — | Ravi (business owner), gate 3 | superseded by plan-v2 |
+| plan-v2 | 2026-12-07 | design-v2 | — | Ravi (business owner), by hand on merge (no gate run) | current |
