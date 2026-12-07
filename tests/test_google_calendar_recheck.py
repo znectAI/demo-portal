@@ -67,9 +67,7 @@ def test_recheck_returns_fresh_intervals_on_quick_success(monkeypatch):
             json={
                 "calendars": {
                     "primary": {
-                        "busy": [
-                            {"start": "2026-12-01T09:00:00Z", "end": "2026-12-01T10:00:00Z"}
-                        ]
+                        "busy": [{"start": "2026-12-01T09:00:00Z", "end": "2026-12-01T10:00:00Z"}]
                     }
                 }
             },

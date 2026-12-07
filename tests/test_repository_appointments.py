@@ -13,13 +13,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from app.repository.appointments import (
-    AppointmentConflict,
-    count_upcoming_booked,
-    insert_appointment,
-    load_booked_intervals,
-    next_reference,
-)
 
 from app.canonical import (
     Appointment,
@@ -29,6 +22,13 @@ from app.canonical import (
     ReminderStatus,
 )
 from app.repository import tables
+from app.repository.appointments import (
+    AppointmentConflict,
+    count_upcoming_booked,
+    insert_appointment,
+    load_booked_intervals,
+    next_reference,
+)
 
 
 def _appointment(
@@ -88,9 +88,13 @@ def test_insert_appointment_persists_every_column(applied_migrations):
     _insert(applied_migrations, _appointment("APT-0001", start))
 
     with sa.create_engine(applied_migrations).connect() as conn:
-        row = conn.execute(
-            sa.select(tables.appointments).where(tables.appointments.c.reference == "APT-0001")
-        ).mappings().one()
+        row = (
+            conn.execute(
+                sa.select(tables.appointments).where(tables.appointments.c.reference == "APT-0001")
+            )
+            .mappings()
+            .one()
+        )
 
     assert row["reference"] == "APT-0001"
     assert row["start_time"] == start

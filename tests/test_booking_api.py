@@ -339,8 +339,9 @@ def test_booking_confirms_when_confirmation_email_fails(applied_migrations):
     assert response.status_code == 201
     reference = response.json()["confirmation"]["reference"]
 
-    appointment = [row for row in _appointment_rows(applied_migrations)
-                   if row["reference"] == reference]
+    appointment = [
+        row for row in _appointment_rows(applied_migrations) if row["reference"] == reference
+    ]
     assert len(appointment) == 1
     assert appointment[0]["status"] == "Booked"
 
@@ -370,16 +371,12 @@ def test_booked_slot_drops_from_slot_list(applied_migrations):
 
     with client:
         before = client.get("/ui/api/slots").json()
-        offered_before = {
-            day_slot["start"] for day in before["days"] for day_slot in day["slots"]
-        }
+        offered_before = {day_slot["start"] for day in before["days"] for day_slot in day["slots"]}
         assert slot_iso in offered_before  # offered before the booking
 
         response = client.post("/ui/api/bookings", json=_payload(slot=slot))
         assert response.status_code == 201
 
         after = client.get("/ui/api/slots").json()
-        offered_after = {
-            day_slot["start"] for day in after["days"] for day_slot in day["slots"]
-        }
+        offered_after = {day_slot["start"] for day in after["days"] for day_slot in day["slots"]}
         assert slot_iso not in offered_after  # dropped once Booked
