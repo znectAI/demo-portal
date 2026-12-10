@@ -6,7 +6,9 @@ platform infrastructure table, not a canonical entity. Times are ``timestamptz``
 stored in UTC (R-SRC-6); derived fields such as ``Appointment.reminder_due_time`` are
 never stored, so they have no column here. ``settings`` is a single-row table with no
 surrogate key. The INV-1 partial unique index on ``appointments.start_time WHERE
-status = 'Booked'`` enforces one Booked appointment per slot (R-RULE-5).
+status = 'Booked'`` enforces one Booked appointment per slot (R-RULE-5); migration 0005 adds
+the exclusion constraint on ``tstzrange(start_time, end_time)`` so Booked appointments cannot
+overlap (R-RULE-3), which a same-start index alone cannot prevent for 45/60-minute slots.
 
 Only the repository imports the database libraries (P-ADR-006 rule 4).
 """

@@ -269,3 +269,37 @@ def test_list_slots_reads_settings_then_computes(applied_migrations):
     assert slots
     # No busy passed → every half-hour from now+2h; first is Monday 10:00 local == 09:00Z.
     assert slots[0].start_time == datetime(2026, 11, 30, 9, 0, tzinfo=UTC)
+
+
+@pytest.mark.req("UC-001.AC2", "UC-001.AC5")
+def test_list_slots_drops_booked_slot(applied_migrations):
+    _seed_settings(applied_migrations)
+    # Monday 10:00 local == 09:00Z (CET, UTC+1) is the first offered slot with no busy time.
+    booked_start = _to_utc(datetime(2026, 11, 30, 10, 0))
+    with sa.create_engine(applied_migrations).connect() as conn:
+        with conn.begin():
+            conn.execute(sa.delete(tables.appointments))
+            conn.execute(
+                sa.insert(tables.appointments).values(
+                    reference="APT-0001",
+                    start_time=booked_start,
+                    end_time=booked_start + timedelta(minutes=30),
+                    status="Booked",
+                    customer_name="A. Customer",
+                    customer_email="customer@example.com",
+                    customer_phone=None,
+                    note=None,
+                    reminder_choice="15_min",
+                    reminder_status="Pending",
+                    created_at=booked_start - timedelta(days=1),
+                    google_event_id=None,
+                    google_sync_status="Pending",
+                    flagged=False,
+                )
+            )
+
+    slots = slot_list.list_slots(applied_migrations, NOW_MONDAY_08)
+
+    assert booked_start not in [s.start_time for s in slots]
+    # The booked slot was Monday's first offer; without it the grid starts at 10:30 local.
+    assert slots[0].start_time == _to_utc(datetime(2026, 11, 30, 10, 30))

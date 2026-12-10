@@ -10,7 +10,10 @@ a ``SecretStr`` so it is never exposed when settings are printed.
 The three email-service settings (S-005) are all optional so that
 ``Settings(database_url=...)`` stays valid for the S-001 configuration tests:
 the email base URL is empty until a provider is wired, and the two secrets are
-empty ``SecretStr`` values read from the hosting secret store (R-SEC-1).
+empty ``SecretStr`` values read from the hosting secret store (R-SEC-1). The
+two Google OAuth settings (S-010) follow the same rule: they default empty and
+are only populated once the provider is wired, so the standalone configuration
+tests still build a valid ``Settings``.
 """
 
 from pydantic import SecretStr
@@ -25,3 +28,5 @@ class Settings(BaseSettings):
     email_api_base_url: str = ""
     email_api_key: SecretStr = SecretStr("")
     email_webhook_signing_secret: SecretStr = SecretStr("")
+    google_client_id: str = ""
+    google_client_secret: SecretStr = SecretStr("")
