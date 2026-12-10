@@ -211,10 +211,11 @@ def recheck_freebusy(
 ) -> list[BusyInterval]:
     """Re-check the calendar's busy intervals at Confirm under a short timeout.
 
-    R-INT-4 / UC-001.AC9: a quick success returns the fresh intervals; any timeout or
-    HTTP failure falls back to ``cached`` (the ≤5-minute cache) so Confirm never blocks
-    on Google — the 3-second timeout keeps the synchronous re-check inside the 95th
-    percentile 2-second Confirm target.
+    R-INT-4 / UC-001.AC9: a quick success returns the fresh intervals; any failure — a
+    timeout, an HTTP error, or a 2xx whose body cannot be parsed (e.g. a malformed
+    ``calendars``/``busy`` envelope) — falls back to ``cached`` (the ≤5-minute cache) so
+    Confirm never blocks or 500s on Google. The 3-second timeout keeps the synchronous
+    re-check inside the 95th percentile 2-second Confirm target.
     """
     client = httpx.Client(timeout=timeout_seconds)
     try:
@@ -225,7 +226,8 @@ def recheck_freebusy(
             time_max=time_max,
             client=client,
         )
-    except senders.IntegrationError:
+    # Deliberately broad: any read/parse failure must fall back to the cache (AC9).
+    except Exception:
         return cached
     finally:
         client.close()

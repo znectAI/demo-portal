@@ -208,7 +208,10 @@ def book(
                 "type": "confirmation",
                 "appointment_reference": reference,
                 "recipient": command.customer_email,
-                "scheduled_time": appointment.start_time.astimezone(UTC).isoformat(),
+                # canonical.yaml: EmailLog.scheduled_time is when the email was *due*, UTC —
+                # for a confirmation email that is the booking instant (``now``), not the
+                # appointment start.
+                "scheduled_time": now.astimezone(UTC).isoformat(),
                 "email": asdict(
                     to_confirmation_email(
                         appointment=appointment,

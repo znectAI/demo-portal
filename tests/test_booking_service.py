@@ -224,6 +224,23 @@ def test_busy_overlap_raises_slot_taken(applied_migrations):
         book(applied_migrations, _command(), NOW, busy=busy)
 
 
+@pytest.mark.req("INV-1")
+def test_overlapping_booked_slot_raises_slot_taken(applied_migrations):
+    # A stale slot list can offer 10:00 while 10:30 is already Booked; with a 45/60-minute
+    # slot those overlap. The 0005 exclusion constraint rejects the insert even though the
+    # start times differ, and book() surfaces it as SlotTakenError.
+    _seed_appointment(applied_migrations, "APT-0001", SLOT_START + timedelta(minutes=15))
+
+    with pytest.raises(SlotTakenError):
+        book(applied_migrations, _command(customer_email="other@example.com"), NOW)
+
+    with sa.create_engine(applied_migrations).connect() as conn:
+        count = conn.execute(
+            sa.select(sa.func.count()).select_from(tables.appointments)
+        ).scalar_one()
+    assert count == 1  # only the pre-seeded booking remains; the overlap never commits
+
+
 # --------------------------------------------------------------------------- AC7 (INV-3)
 
 
@@ -328,7 +345,9 @@ def test_ac14_outbox_rows_use_24h_retry_policy(applied_migrations):
     assert payload["type"] == "confirmation"
     assert payload["appointment_reference"] == result.appointment.reference
     assert payload["recipient"] == "customer@example.com"
-    assert isinstance(payload["scheduled_time"], str)
+    # canonical.yaml: scheduled_time is when the email was *due* (the booking instant),
+    # not the appointment start.
+    assert payload["scheduled_time"] == NOW.astimezone(UTC).isoformat()
     assert payload["email"]["to"] == "customer@example.com"
     assert payload["email"]["subject"] == "Your appointment is confirmed"
 

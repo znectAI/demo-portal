@@ -110,6 +110,32 @@ def test_recheck_returns_cached_on_freebusy_4xx(monkeypatch):
 
 
 @pytest.mark.req("UC-001.AC9")
+def test_recheck_returns_cached_on_malformed_200_body(monkeypatch):
+    def handler(request):
+        # A 2xx whose body is not JSON (or otherwise unparseable) raises inside
+        # ``response.json()``; Confirm must still fall back to the cache rather than 500.
+        return httpx.Response(200, content=b"<html>not json</html>")
+
+    result, _ = _recheck(monkeypatch, handler)
+
+    assert result == _CACHED
+
+
+@pytest.mark.req("UC-001.AC9")
+def test_recheck_returns_cached_on_malformed_busy_item(monkeypatch):
+    def handler(request):
+        # A busy item missing its start/end keys raises inside the parser (KeyError), which
+        # must also fall back to the cache.
+        return httpx.Response(
+            200, json={"calendars": {"primary": {"busy": [{"start": "2026-12-01T09:00:00Z"}]}}}
+        )
+
+    result, _ = _recheck(monkeypatch, handler)
+
+    assert result == _CACHED
+
+
+@pytest.mark.req("UC-001.AC9")
 def test_recheck_default_timeout_is_three_seconds(monkeypatch):
     def handler(request):
         return httpx.Response(200, json={"calendars": {}})
