@@ -63,3 +63,19 @@ def test_missing_database_url_fails_naming_setting(monkeypatch):
     with pytest.raises(pydantic.ValidationError) as exc_info:
         create_app()
     assert "database_url" in str(exc_info.value)
+
+
+# ---------------------------------------------------------------- Google OAuth settings (S-010)
+
+
+@pytest.mark.req("X5")
+def test_google_client_id_defaults_empty():
+    settings = Settings(database_url="postgresql+psycopg://tester@db.example:5432/app")
+    assert settings.google_client_id == ""
+
+
+@pytest.mark.req("X5")
+def test_google_client_secret_defaults_empty_secret():
+    settings = Settings(database_url="postgresql+psycopg://tester@db.example:5432/app")
+    assert isinstance(settings.google_client_secret, SecretStr)
+    assert settings.google_client_secret.get_secret_value() == ""

@@ -6,7 +6,7 @@ into the display-ready camelCase JSON the browser renders — no FastAPI, SQLAlc
 domain imports here (P-ADR-006 rule 4).
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 _INVALID_MESSAGE = "The email, password or code is not right."
@@ -144,6 +144,95 @@ def to_booking_form_view(*, slot, timezone: str) -> dict:
         "noteMaxLength": _NOTE_MAX_LENGTH,
         "reminderOptions": _REMINDER_OPTIONS,
         "privacyNoticeUrl": _PRIVACY_NOTICE_URL,
+    }
+
+
+# --- S-010 booking views (EX-WEB-2/3/8/9) and the shared booking-error view ---
+
+_BOOKING_ERROR_KINDS: dict[str, tuple[str, str, str | None]] = {
+    "slot_taken": ("slotTaken", "This time was just booked, please pick another.", "slots"),
+    "email_limit_reached": (
+        "limitReached",
+        "You already have 2 upcoming appointments. Please call {phone} to book another.",
+        None,
+    ),
+    "rate_limited": (
+        "rateLimited",
+        "Too many attempts. Please try again later or call {phone}.",
+        None,
+    ),
+    "captcha_failed": (
+        "captchaFailed",
+        "We couldn't check that you're not a robot. Please try again or call {phone}.",
+        None,
+    ),
+}
+
+
+def to_booking_command(
+    *,
+    name: str,
+    email: str,
+    phone: str | None,
+    note: str | None,
+    reminder: str,
+    slot: str,
+    slot_length_minutes: int = 30,
+) -> dict:
+    """Map the posted booking form to the EX-WEB-3 canonical command.
+
+    The command derives ``end_time`` from ``slot`` plus ``slot_length_minutes`` (the
+    30-minute default), so the UI only ever sends the chosen slot's start instant.
+    """
+    start = _as_aware(slot)
+    return {
+        "appointment_command": {
+            "customer_name": name,
+            "customer_email": email,
+            "customer_phone": phone,
+            "note": note,
+            "reminder_choice": reminder,
+            "start_time": _iso_z(start),
+            "end_time": _iso_z(start + timedelta(minutes=slot_length_minutes)),
+        }
+    }
+
+
+def to_booking_confirmation_view(*, appointment, timezone: str, business_phone: str) -> dict:
+    """Map a saved ``appointment`` to the EX-WEB-2 confirmation view model.
+
+    ``appointment`` is duck-typed (``.reference`` / ``.start_time``); the UTC start is
+    re-expressed in the business ``timezone`` as ``"Weekday D Month, HH:MM"``.
+    """
+    local = _as_aware(appointment.start_time).astimezone(ZoneInfo(timezone))
+    return {
+        "confirmation": {
+            "reference": appointment.reference,
+            "dateTime": f"{local:%A} {local.day} {local:%B}, {local:%H:%M}",
+            "cancelNote": f"To cancel or change, please call {business_phone}",
+        }
+    }
+
+
+def to_booking_error_view(*, error: str, business_phone: str, trace_id: str) -> dict:
+    """Map a booking outcome to the EX-WEB-8/9/10/11 error view models.
+
+    ``slot_taken`` → EX-WEB-8, ``email_limit_reached`` → EX-WEB-9 (this story),
+    ``rate_limited`` → EX-WEB-10 and ``captcha_failed`` → EX-WEB-11 (later stories share
+    the function, so its example payloads already map). ``reference`` is the first 8
+    characters of ``trace_id``.
+    """
+    if error not in _BOOKING_ERROR_KINDS:
+        raise ValueError(f"unknown booking error: {error!r}")
+    kind, message, return_to = _BOOKING_ERROR_KINDS[error]
+    return {
+        "error": {
+            "reference": trace_id[:8],
+            "kind": kind,
+            "message": message.format(phone=business_phone),
+            "returnTo": return_to,
+            "keepDetails": True,
+        }
     }
 
 

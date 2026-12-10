@@ -165,6 +165,36 @@ def refresh_access_token(
         )
 
 
+def recheck_access_token(
+    *,
+    refresh_token: str,
+    client_id: str,
+    client_secret: str,
+    timeout_seconds: float = 3.0,
+) -> str | None:
+    """Refresh the access token for the Confirm re-check under a short timeout.
+
+    R-INT-4 / UC-001.AC9: like ``recheck_freebusy``, the token call gets its own
+    ``httpx.Client`` carrying the same 3-second timeout, so a stalled OAuth round-trip
+    can never block or lengthen Confirm. Any failure — a timeout, an HTTP error, or a
+    2xx whose body is not JSON or lacks ``access_token`` — returns ``None``, so the
+    caller falls back to the cached busy intervals instead of raising out of Confirm.
+    """
+    client = httpx.Client(timeout=timeout_seconds)
+    try:
+        return refresh_access_token(
+            refresh_token=refresh_token,
+            client_id=client_id,
+            client_secret=client_secret,
+            client=client,
+        ).access_token
+    # Deliberately broad: any failure of the token call must fall back to the cache (AC9).
+    except Exception:
+        return None
+    finally:
+        client.close()
+
+
 def freebusy(
     *,
     calendar_id: str,
@@ -198,6 +228,39 @@ def freebusy(
             BusyInterval(start=_parse_instant(item["start"]), end=_parse_instant(item["end"]))
             for item in busy
         ]
+
+
+def recheck_freebusy(
+    *,
+    calendar_id: str,
+    access_token: str,
+    time_min: datetime,
+    time_max: datetime,
+    cached: list[BusyInterval],
+    timeout_seconds: float = 3.0,
+) -> list[BusyInterval]:
+    """Re-check the calendar's busy intervals at Confirm under a short timeout.
+
+    R-INT-4 / UC-001.AC9: a quick success returns the fresh intervals; any failure — a
+    timeout, an HTTP error, or a 2xx whose body cannot be parsed (e.g. a malformed
+    ``calendars``/``busy`` envelope) — falls back to ``cached`` (the ≤5-minute cache) so
+    Confirm never blocks or 500s on Google. The 3-second timeout keeps the synchronous
+    re-check inside the 95th percentile 2-second Confirm target.
+    """
+    client = httpx.Client(timeout=timeout_seconds)
+    try:
+        return freebusy(
+            calendar_id=calendar_id,
+            access_token=access_token,
+            time_min=time_min,
+            time_max=time_max,
+            client=client,
+        )
+    # Deliberately broad: any read/parse failure must fall back to the cache (AC9).
+    except Exception:
+        return cached
+    finally:
+        client.close()
 
 
 class GoogleCalendarEventSender:
