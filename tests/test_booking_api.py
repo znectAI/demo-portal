@@ -21,7 +21,7 @@ import app.integrations.google_calendar as gcal
 from app.config import Settings
 from app.integrations import senders
 from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
-from app.integrations.google_calendar import BusyInterval, TokenSet
+from app.integrations.google_calendar import BusyInterval
 from app.jobs import outbox as jobs
 from app.main import create_app
 from app.repository import tables
@@ -261,7 +261,7 @@ def test_connected_rechecks_freebusy_and_returns_409_on_busy(applied_migrations,
     client, settings = _make_client(applied_migrations)
     _connect_google(applied_migrations, settings)
 
-    monkeypatch.setattr(gcal, "refresh_access_token", lambda **kw: TokenSet(access_token=_BEARER))
+    monkeypatch.setattr(gcal, "recheck_access_token", lambda **kw: _BEARER)
     monkeypatch.setattr(
         gcal,
         "recheck_freebusy",
@@ -280,12 +280,14 @@ def test_connected_recheck_failure_falls_back_to_cache(applied_migrations, monke
     client, settings = _make_client(applied_migrations)
     _connect_google(applied_migrations, settings)
 
-    monkeypatch.setattr(gcal, "refresh_access_token", lambda **kw: TokenSet(access_token=_BEARER))
+    monkeypatch.setattr(gcal, "recheck_access_token", lambda **kw: _BEARER)
 
     def slow_freebusy(**kw):
         raise senders.TemporaryFailure("freebusy check exceeded 3 seconds")
 
-    monkeypatch.setattr(gcal, "recheck_freebusy", slow_freebusy)
+    # A failing free/busy read is caught inside the real recheck_freebusy, which falls
+    # back to the cached intervals instead of raising out of Confirm.
+    monkeypatch.setattr(gcal, "freebusy", slow_freebusy)
 
     with client:
         # The empty busy cache means nothing overlaps, so the booking proceeds.
@@ -295,14 +297,33 @@ def test_connected_recheck_failure_falls_back_to_cache(applied_migrations, monke
 
 
 @pytest.mark.req("UC-001.AC9")
+def test_connected_token_refresh_failure_falls_back_to_cache(applied_migrations, monkeypatch):
+    # A token call that fails (returns None) must slide to the cached busy data, never
+    # raise out of Confirm; the free/busy re-check is skipped without a token.
+    client, settings = _make_client(applied_migrations)
+    _connect_google(applied_migrations, settings)
+
+    calls: list[str] = []
+    monkeypatch.setattr(gcal, "recheck_access_token", lambda **kw: None)
+    monkeypatch.setattr(gcal, "recheck_freebusy", lambda **kw: calls.append("recheck") or [])
+
+    with client:
+        # The empty busy cache means nothing overlaps, so the booking proceeds.
+        response = client.post("/ui/api/bookings", json=_payload())
+
+    assert response.status_code == 201
+    assert calls == []  # no token -> no free/busy re-check
+
+
+@pytest.mark.req("UC-001.AC9")
 def test_not_connected_never_calls_google(applied_migrations, monkeypatch):
     calls: list[str] = []
     client, _ = _make_client(applied_migrations)
 
     monkeypatch.setattr(
         gcal,
-        "refresh_access_token",
-        lambda **kw: calls.append("refresh") or TokenSet(access_token=_BEARER),
+        "recheck_access_token",
+        lambda **kw: calls.append("refresh") or _BEARER,
     )
     monkeypatch.setattr(gcal, "recheck_freebusy", lambda **kw: calls.append("recheck") or [])
 

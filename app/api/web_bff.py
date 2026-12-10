@@ -28,7 +28,6 @@ from pydantic import BaseModel
 from app.canonical.enums import ReminderChoice
 from app.config import Settings
 from app.integrations import google_calendar as gcal
-from app.integrations import senders
 from app.jobs.outbox import send_now
 from app.mapping.web_ui import (
     to_booking_confirmation_view,
@@ -89,9 +88,9 @@ def _rechecked_busy(settings: Settings, start: datetime, slot_end: datetime, now
     """Return the busy intervals for the confirm re-check (UC-001.AC9).
 
     The ≤5-minute cache is the baseline and the fallback. When Google Calendar is
-    connected, refresh the access token and re-check free/busy under the 3-second
+    connected, refresh the access token and re-check free/busy, both under the 3-second
     timeout; a disconnected/undecryptable token or any token/freebusy failure keeps the
-    cached intervals so Confirm never blocks on Google.
+    cached intervals so Confirm never blocks or 500s on Google.
     """
     cached = busy_cache.get(now) or []
     creds = load_google_credentials(
@@ -100,21 +99,20 @@ def _rechecked_busy(settings: Settings, start: datetime, slot_end: datetime, now
     if creds is None:
         return cached
 
-    try:
-        token = gcal.refresh_access_token(
-            refresh_token=creds.refresh_token,
-            client_id=settings.google_client_id,
-            client_secret=settings.google_client_secret.get_secret_value(),
-        ).access_token
-        return gcal.recheck_freebusy(
-            calendar_id=creds.calendar_id,
-            access_token=token,
-            time_min=start,
-            time_max=slot_end,
-            cached=cached,
-        )
-    except senders.IntegrationError:
+    token = gcal.recheck_access_token(
+        refresh_token=creds.refresh_token,
+        client_id=settings.google_client_id,
+        client_secret=settings.google_client_secret.get_secret_value(),
+    )
+    if token is None:
         return cached
+    return gcal.recheck_freebusy(
+        calendar_id=creds.calendar_id,
+        access_token=token,
+        time_min=start,
+        time_max=slot_end,
+        cached=cached,
+    )
 
 
 def create_web_bff_router(settings: Settings) -> APIRouter:
