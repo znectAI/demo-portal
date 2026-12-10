@@ -177,6 +177,51 @@ def test_second_booked_at_same_start_time_rejected(applied_migrations):
 
 
 @pytest.mark.req("INV-1")
+def test_overlapping_booked_start_times_rejected(applied_migrations):
+    # The partial unique index refuses only an identical start; the 0005 exclusion
+    # constraint refuses any overlap between Booked rows (R-RULE-3/R-RULE-5), which is
+    # what a 45/60-minute slot needs to stop 10:00 vs 10:30 double-booking.
+    engine = sa.create_engine(applied_migrations)
+    base = datetime(2026, 1, 20, 10, 0, tzinfo=UTC)
+
+    with engine.connect() as conn:
+        transaction = conn.begin()
+        try:
+            conn.execute(
+                tables.appointments.insert().values(**_appointment_row("INV1-OVERLAP-1", base))
+            )
+            with pytest.raises(IntegrityError):
+                conn.execute(
+                    tables.appointments.insert().values(
+                        **_appointment_row("INV1-OVERLAP-2", base + timedelta(minutes=15))
+                    )
+                )
+        finally:
+            transaction.rollback()
+
+
+@pytest.mark.req("INV-1")
+def test_back_to_back_booked_do_not_overlap(applied_migrations):
+    # Half-open ranges: a booking ending exactly when the next starts is not an overlap.
+    engine = sa.create_engine(applied_migrations)
+    base = datetime(2026, 1, 20, 10, 0, tzinfo=UTC)
+
+    with engine.connect() as conn:
+        transaction = conn.begin()
+        try:
+            conn.execute(
+                tables.appointments.insert().values(**_appointment_row("INV1-ADJ-1", base))
+            )
+            conn.execute(
+                tables.appointments.insert().values(
+                    **_appointment_row("INV1-ADJ-2", base + timedelta(minutes=30))
+                )
+            )
+        finally:
+            transaction.rollback()
+
+
+@pytest.mark.req("INV-1")
 def test_cancelled_then_booked_same_start_time_allowed(applied_migrations):
     engine = sa.create_engine(applied_migrations)
     start_time = datetime(2026, 2, 1, 14, 0, tzinfo=UTC)
