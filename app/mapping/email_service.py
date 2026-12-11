@@ -1,10 +1,11 @@
-"""Email-service mapping: the confirmation email (EX-EMAIL-1) and delivery events.
+"""Email-service mapping: confirmation, daily update (EX-EMAIL-1) and delivery events.
 
 Outbound (P3): ``to_confirmation_email`` turns a canonical appointment into the email the
 transactional service sends, with a plain-text body and an HTML body both rendered in the
 business's local time zone and an ``.ics`` attachment that carries the UTC instants
-(R-INT-10). Inbound (P4): ``email_event_from_json`` turns the delivery/bounce webhook's JSON
-into an ``EmailDeliveryEvent``; a missing ``trace_id`` or an unknown ``type`` raises
+(R-INT-10); ``to_daily_update_email`` maps the daily summary counts to the owner's update
+email (UC-003). Inbound (P4): ``email_event_from_json`` turns the delivery/bounce webhook's
+JSON into an ``EmailDeliveryEvent``; a missing ``trace_id`` or an unknown ``type`` raises
 ``ValueError`` (→ api 422).
 """
 
@@ -36,6 +37,16 @@ class ConfirmationEmail:
     text_body: str
     html_body: str
     attachment: Attachment
+
+
+@dataclass(frozen=True)
+class DailyUpdateEmail:
+    """The daily-update email's recipient, subject and English bodies (UC-003)."""
+
+    to: str
+    subject: str
+    text_body: str
+    html_body: str
 
 
 class EmailDeliveryStatus(StrEnum):
@@ -112,6 +123,50 @@ def to_confirmation_email(
             content_type="text/calendar",
             content=_ics_content(appointment, business_phone),
         ),
+    )
+
+
+def to_daily_update_email(
+    *,
+    owner_email: str,
+    date_label: str,
+    booked: int,
+    cancelled: int,
+    seven_day_average: float,
+    scheduled_today: int,
+) -> DailyUpdateEmail:
+    """Map the daily summary counts to the owner's update email (UC-003).
+
+    The subject names the previous local day as the caller rendered it (``%A %-d %B``);
+    both bodies carry the four numbers UC-003's Data section lists — booked yesterday,
+    cancelled, the one-decimal 7-day average and today's scheduled — so an empty day still
+    sends 0.
+    """
+    subject = f"Daily booking update — {date_label}"
+    average = f"{seven_day_average:.1f}"
+
+    text_body = (
+        f"Daily booking update for {date_label}.\n"
+        f"Booked yesterday: {booked}\n"
+        f"Cancelled: {cancelled}\n"
+        f"7-day average: {average}\n"
+        f"Scheduled today: {scheduled_today}"
+    )
+    html_body = (
+        f"<p>Daily booking update for {date_label}.</p>"
+        "<ul>"
+        f"<li>Booked yesterday: {booked}</li>"
+        f"<li>Cancelled: {cancelled}</li>"
+        f"<li>7-day average: {average}</li>"
+        f"<li>Scheduled today: {scheduled_today}</li>"
+        "</ul>"
+    )
+
+    return DailyUpdateEmail(
+        to=owner_email,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
     )
 
 
