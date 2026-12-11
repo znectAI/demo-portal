@@ -16,7 +16,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from app.service.daily_update import local_day_bounds, summarize
 
 from app.repository import tables
 from app.repository.appointments import (
@@ -24,6 +23,7 @@ from app.repository.appointments import (
     count_created_cancelled_between,
     count_scheduled_between,
 )
+from app.service.daily_update import local_day_bounds, summarize
 from app.service.times import local_to_utc
 
 NEW_YORK = "America/New_York"
