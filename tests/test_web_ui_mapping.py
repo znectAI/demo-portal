@@ -421,3 +421,25 @@ def test_ex_web_6_timezone_message():
     assert to_field_errors_view(errors=[{"field": "business_timezone", "code": "invalid"}]) == {
         "fieldErrors": {"timeZone": "Choose a valid time zone."}
     }
+
+
+# ------------------------------------------------------------ to_privacy_notice_view (S-022)
+
+
+@pytest.mark.req("EX-WEB-12")
+def test_ex_web_12_privacy_notice_view():
+    # S-022's mapping does not exist yet; import it locally so the rest of this module
+    # still collects. EX-WEB-12 pins the view byte-for-byte: the phone/address pass through
+    # under ``contact`` plus the constant 12-month retention (persistence.yaml R-SRC-1).
+    from app.mapping.web_ui import to_privacy_notice_view
+
+    assert to_privacy_notice_view(
+        business_phone="01234 567890",
+        business_address="1 Main Street, New York, NY 10001",
+    ) == {
+        "contact": {
+            "phone": "01234 567890",
+            "address": "1 Main Street, New York, NY 10001",
+        },
+        "retentionMonths": 12,
+    }
