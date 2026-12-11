@@ -347,3 +347,21 @@ def to_field_errors_view(errors) -> dict:
             output_field, message = mapped
             field_errors[output_field] = message
     return {"fieldErrors": field_errors}
+
+
+# --- S-022 privacy-notice view (EX-WEB-12) ---
+
+_RETENTION_MONTHS = 12
+
+
+def to_privacy_notice_view(*, business_phone: str, business_address: str) -> dict:
+    """Map the S-003 settings contact details to the EX-WEB-12 privacy-notice view.
+
+    ``contact`` passes the business phone/address through verbatim; ``retentionMonths``
+    is the fixed 12-month anonymisation deadline (persistence.yaml R-SRC-1), not read
+    from the database.
+    """
+    return {
+        "contact": {"phone": business_phone, "address": business_address},
+        "retentionMonths": _RETENTION_MONTHS,
+    }
