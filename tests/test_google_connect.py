@@ -13,12 +13,12 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
+import app.api.google_connect as google_connect_api
 import pyotp
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-import app.api.google_connect as google_connect_api
 from app.config import Settings
 from app.integrations import senders
 from app.integrations.google_calendar import TokenSet, authorization_url
