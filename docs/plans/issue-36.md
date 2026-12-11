@@ -118,7 +118,7 @@ Diff lines: ~200
    are deleted; younger rows remain.
 4. **persistence/outbox (CR-4)** — sent and failed `outbox` rows with `created_at` over 90
    days ago are deleted; pending rows of any age are kept.
-5. **UC-007.AC4 (shared routine, no drift)** — `anonymise_appointments(references=...)`
+5. **X4 (shared routine, no drift; S-023's privacy delete reuses it)** — `anonymise_appointments(references=...)`
    and the appointments retention rule apply the same single `set_columns` transform, and
    already-anonymised rows (`customer_email = "[removed]"`) are not counted again.
 6. **X4/P7 idempotency** — running the job twice at the same `now` affects no rows the
@@ -130,15 +130,16 @@ Diff lines: ~200
    `app.repository`, no sqlalchemy/httpx/fastapi).
 
 ## Test plan
-All in `tests/test_retention.py`, using the `applied_migrations` fixture and calling the
+Tag tests only with `X4`, `P7` or `ADR-002`: spec_check rejects `R-…` and `CR-…` ids, and no
+UC-007 criterion is delivered here. All in `tests/test_retention.py`, using the `applied_migrations` fixture and calling the
 repository functions / `run` with a fixed `now`:
 - AC1 — `test_appointments_anonymised_after_12_months`,
-  `test_appointments_within_12_months_untouched` (`@pytest.mark.req("R-SRC-1")`).
-- AC2 — `test_email_log_deleted_after_90_days` (`@pytest.mark.req("R-SRC-3")`).
-- AC3 — `test_audit_log_deleted_after_12_months` (`@pytest.mark.req("R-SEC-6")`).
-- AC4 — `test_outbox_sent_and_failed_deleted_pending_kept` (`@pytest.mark.req("CR-4")`).
+  `test_appointments_within_12_months_untouched` (`@pytest.mark.req("X4")`).
+- AC2 — `test_email_log_deleted_after_90_days` (`@pytest.mark.req("X4")`).
+- AC3 — `test_audit_log_deleted_after_12_months` (`@pytest.mark.req("X4")`).
+- AC4 — `test_outbox_sent_and_failed_deleted_pending_kept` (`@pytest.mark.req("X4")`).
 - AC5 — `test_anonymise_by_reference_shares_transform`,
-  `test_already_anonymised_not_recounted` (`@pytest.mark.req("UC-007.AC4")`).
+  `test_already_anonymised_not_recounted` (`@pytest.mark.req("X4")`).
 - AC6 — `test_rerun_at_same_now_is_idempotent` (`@pytest.mark.req("X4")`,
   `@pytest.mark.req("P7")`).
 - AC7 — `test_retention_rules_agree_with_persistence_yaml` (loads `persistence.yaml`,
