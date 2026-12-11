@@ -137,9 +137,9 @@ Diff lines: ~300
 
 ## Test plan
 - AC1 — `test_google_connect.py::test_authorization_url_includes_scopes_and_state` and
-  `test_connect_redirects_to_consent_url_with_session_state` (`@pytest.mark.req("R-INT-5")`).
+  `test_connect_redirects_to_consent_url_with_session_state` (`@pytest.mark.req("P-ADR-004")`: the outbound-integration decision; R-INT-5 is not a citable id).
 - AC2 — `test_connect_service_encrypts_and_upserts` and `test_reconnect_replaces_the_row`
-  (`@pytest.mark.req("R-SEC-1")`): stored `oauth_refresh_token` is a Fernet token that
+  (`@pytest.mark.req("ADR-001")`: the Secret classification; R-SEC-1 is not a citable id): stored `oauth_refresh_token` is a Fernet token that
   `decrypt_secret` round-trips; row has `calendar_id="primary"` /
   `connection_status="connected"`; one row after two connects.
 - AC3 — `test_callback_state_mismatch_403_and_no_row`, `test_callback_missing_code_422`
