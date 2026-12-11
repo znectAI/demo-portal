@@ -18,6 +18,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 
@@ -25,6 +26,7 @@ from app.integrations import senders
 
 GOOGLE_CALENDAR_CHANNEL = "google_calendar"
 GOOGLE_CALENDAR_BASE_URL = "https://www.googleapis.com/calendar/v3"
+GOOGLE_OAUTH_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_CALENDAR_SCOPES = [
     "https://www.googleapis.com/auth/calendar.events",
@@ -117,6 +119,29 @@ def _exchange(*, client: httpx.Client, data: Mapping[str, str]) -> TokenSet:
         data=data,
     )
     return _token_set(response.json())
+
+
+def authorization_url(*, client_id: str, redirect_uri: str, state: str) -> str:
+    """Build the Google consent-screen URL for the OAuth connect flow (R-INT-5).
+
+    ``access_type=offline`` + ``prompt=consent`` make Google always return a refresh
+    token; ``state`` is the caller's CSRF token, verified on the callback.
+    """
+    return (
+        GOOGLE_OAUTH_AUTHORIZE_URL
+        + "?"
+        + urlencode(
+            {
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "response_type": "code",
+                "scope": " ".join(GOOGLE_CALENDAR_SCOPES),
+                "access_type": "offline",
+                "prompt": "consent",
+                "state": state,
+            }
+        )
+    )
 
 
 def exchange_code(
