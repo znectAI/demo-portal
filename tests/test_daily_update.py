@@ -15,12 +15,12 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 import sqlalchemy as sa
-from app.repository.jobs import try_advisory_lock
 
 from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
 from app.jobs import daily_update as daily_job
 from app.jobs import outbox as outbox_jobs
 from app.repository import tables
+from app.repository.jobs import try_advisory_lock
 from app.service.slot_list import SettingsNotFound
 from app.service.times import local_to_utc
 

@@ -7,6 +7,7 @@ on failure — and scopes the lock to the job name (P7 "one run at a time").
 """
 
 import pytest
+
 from app.repository.jobs import try_advisory_lock
 
 JOB = "daily_update"
