@@ -12,12 +12,12 @@ import secrets
 
 import pytest
 import sqlalchemy as sa
-from app.service.google_connect import connect_google_calendar
 
 from app.canonical.enums import GoogleConnectionStatus
 from app.repository import tables
 from app.repository.owner_settings import load_google_connection
 from app.service import secret_crypto
+from app.service.google_connect import connect_google_calendar
 
 # Neutral placeholders: the refresh token Google returns on the first connect and on a
 # reconnect. Defined once and referenced, never as literals next to a token keyword.

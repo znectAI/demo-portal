@@ -9,10 +9,10 @@ unchanged, so these tests use neutral placeholders rather than credentials.
 
 import pytest
 import sqlalchemy as sa
-from app.repository.google_connection import upsert_google_connection
 
 from app.canonical.enums import GoogleConnectionStatus
 from app.repository import db, tables
+from app.repository.google_connection import upsert_google_connection
 
 # Neutral placeholders: the repository stores whatever opaque (already-encrypted) value the
 # service gives it, so these are arbitrary strings, never credentials.
