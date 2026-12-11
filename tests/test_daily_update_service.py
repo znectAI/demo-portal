@@ -28,6 +28,7 @@ from app.service.times import local_to_utc
 
 NEW_YORK = "America/New_York"
 
+
 # A Booked appointment's start keeps it out of every count window and avoids the
 # INV-1 unique-start index / exclusion constraint on Booked rows.
 def _future_start(day: int) -> datetime:

@@ -19,23 +19,26 @@ All new public functions; tests are written against these before the code exists
 ```python
 @dataclass(frozen=True)
 class DailySummary:
-    period_start: datetime    # previous local day 00:00 (UTC)
-    period_end: datetime      # today's local 00:00 (UTC)
-    booked: int               # created_at in [period_start, period_end), any status
-    cancelled: int            # subset of those with status == Cancelled
+    period_start: datetime  # previous local day 00:00 (UTC)
+    period_end: datetime  # today's local 00:00 (UTC)
+    booked: int  # created_at in [period_start, period_end), any status
+    cancelled: int  # subset of those with status == Cancelled
     seven_day_average: float  # created in the 7 local days ending at period_end, / 7
-    scheduled_today: int      # Booked rows with start_time in today's local day
+    scheduled_today: int  # Booked rows with start_time in today's local day
+
 
 def local_day_bounds(now: datetime, timezone: str) -> tuple[datetime, datetime, datetime]:
     """(previous_day_start, today_start, tomorrow_start) as aware UTC, DST-correct."""
+
+
 def summarize(database_url: str, now: datetime, timezone: str) -> DailySummary: ...
 ```
 
 `app/repository/appointments.py` (added; `Connection` in, no auto-commit)
 ```python
-def count_created_between(conn, since, until) -> int: ...          # any status
-def count_created_cancelled_between(conn, since, until) -> int: ... # status=Cancelled
-def count_scheduled_between(conn, since, until) -> int: ...         # Booked start_time
+def count_created_between(conn, since, until) -> int: ...  # any status
+def count_created_cancelled_between(conn, since, until) -> int: ...  # status=Cancelled
+def count_scheduled_between(conn, since, until) -> int: ...  # Booked start_time
 ```
 
 `app/repository/jobs.py`
@@ -50,11 +53,22 @@ def try_advisory_lock(database_url: str, job_name: str) -> Iterator[bool]:
 ```python
 @dataclass(frozen=True)
 class DailyUpdateEmail:
-    to: str; subject: str; text_body: str; html_body: str
+    to: str
+    subject: str
+    text_body: str
+    html_body: str
 
-def to_daily_update_email(*, owner_email: str, date_label: str, booked: int,
-                          cancelled: int, seven_day_average: float,
-                          scheduled_today: int) -> DailyUpdateEmail: ...
+
+def to_daily_update_email(
+    *,
+    owner_email: str,
+    date_label: str,
+    booked: int,
+    cancelled: int,
+    seven_day_average: float,
+    scheduled_today: int,
+) -> DailyUpdateEmail:
+    ...
     # subject f"Daily booking update — {date_label}"; plain + HTML English bodies show booked,
     # cancelled, one-decimal average and scheduled_today; date_label = previous local day "%A %-d %B".
 ```
@@ -63,8 +77,13 @@ def to_daily_update_email(*, owner_email: str, date_label: str, booked: int,
 ```python
 @dataclass(frozen=True)
 class DailyUpdateResult:
-    skipped: bool; booked: int; cancelled: int
-    seven_day_average: float; scheduled_today: int; outbox_id: int | None
+    skipped: bool
+    booked: int
+    cancelled: int
+    seven_day_average: float
+    scheduled_today: int
+    outbox_id: int | None
+
 
 def run(database_url: str, now: datetime) -> DailyUpdateResult: ...
 def main(argv: list[str] | None = None) -> int: ...
