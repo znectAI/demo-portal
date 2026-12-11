@@ -201,12 +201,8 @@ def test_ac1_one_email_shows_yesterday_counts(applied_migrations):
 
     # Exactly one email was dispatched.
     assert len(captured) == 1
-    payload = json.loads(captured[0].content)
-    assert payload["type"] == "daily_update"
-    assert payload["recipient"] == OWNER_EMAIL
-    assert payload["appointment_reference"] is None
-
-    email = payload["email"]
+    # The sender posts the mapped email object itself (not the outbox payload).
+    email = json.loads(captured[0].content)
     assert email["to"] == OWNER_EMAIL
     for body in (email["text_body"], email["html_body"]):
         assert "6" in body
@@ -275,7 +271,7 @@ def test_empty_day_still_sends_email_with_zeroes(applied_migrations):
     assert result.scheduled_today == 0
 
     assert len(captured) == 1
-    email = json.loads(captured[0].content)["email"]
+    email = json.loads(captured[0].content)
     assert "0" in email["text_body"]
     assert "0" in email["html_body"]
 
