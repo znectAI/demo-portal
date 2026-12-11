@@ -4,8 +4,10 @@
 ``insert_appointment`` persists every stored column of the canonical ``Appointment`` and
 translates the INV-1 duplicate-Booked-start ``IntegrityError`` into ``AppointmentConflict``;
 ``count_upcoming_booked`` counts only Booked, still-upcoming slots case-insensitively
-(INV-3: at most 2 upcoming Booked appointments per email); and ``load_booked_intervals``
-returns the Booked start/end pairs within a window (for merging into the slot list).
+(INV-3: at most 2 upcoming Booked appointments per email); ``load_booked_intervals``
+returns the Booked start/end pairs within a window (for merging into the slot list); and
+``count_created_between`` / ``count_created_cancelled_between`` / ``count_scheduled_between``
+are the three daily-update counts (UC-003, S1) over ``created_at`` / ``start_time``.
 
 ``reminder_due_time`` is derived from ``start_time`` and ``reminder_choice`` and never
 stored, so it has no column here. Only the repository imports SQLAlchemy (P-ADR-006
@@ -81,6 +83,59 @@ def count_upcoming_booked(conn: Connection, email: str, now: datetime) -> int:
             tables.appointments.c.status == AppointmentStatus.BOOKED.value,
             sa.func.lower(tables.appointments.c.customer_email) == email.lower(),
             tables.appointments.c.start_time >= now,
+        )
+    )
+    return conn.execute(stmt).scalar_one()
+
+
+def count_created_between(conn: Connection, since: datetime, until: datetime) -> int:
+    """Count appointments created in ``[since, until)``, regardless of status.
+
+    The previous-local-day count for the daily update (UC-003): the creation instant
+    decides which day a booking belongs to, so a later-cancelled booking still counts.
+    """
+    stmt = (
+        sa.select(sa.func.count())
+        .select_from(tables.appointments)
+        .where(
+            tables.appointments.c.created_at >= since,
+            tables.appointments.c.created_at < until,
+        )
+    )
+    return conn.execute(stmt).scalar_one()
+
+
+def count_created_cancelled_between(conn: Connection, since: datetime, until: datetime) -> int:
+    """Count appointments created in ``[since, until)`` whose status is Cancelled.
+
+    The subset of the previous-local-day count that has since been cancelled,
+    shown separately in the daily update (R-RULE-11).
+    """
+    stmt = (
+        sa.select(sa.func.count())
+        .select_from(tables.appointments)
+        .where(
+            tables.appointments.c.status == AppointmentStatus.CANCELLED.value,
+            tables.appointments.c.created_at >= since,
+            tables.appointments.c.created_at < until,
+        )
+    )
+    return conn.execute(stmt).scalar_one()
+
+
+def count_scheduled_between(conn: Connection, since: datetime, until: datetime) -> int:
+    """Count Booked appointments whose ``start_time`` falls in ``[since, until)``.
+
+    Only Booked rows are scheduled for the day; a Cancelled slot is free (INV-1), so it
+    is not counted.
+    """
+    stmt = (
+        sa.select(sa.func.count())
+        .select_from(tables.appointments)
+        .where(
+            tables.appointments.c.status == AppointmentStatus.BOOKED.value,
+            tables.appointments.c.start_time >= since,
+            tables.appointments.c.start_time < until,
         )
     )
     return conn.execute(stmt).scalar_one()
