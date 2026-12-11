@@ -79,3 +79,20 @@ def test_google_client_secret_defaults_empty_secret():
     settings = Settings(database_url="postgresql+psycopg://tester@db.example:5432/app")
     assert isinstance(settings.google_client_secret, SecretStr)
     assert settings.google_client_secret.get_secret_value() == ""
+
+
+# ------------------------------------------------------ Google OAuth redirect URI (S-014)
+
+
+@pytest.mark.req("X5")
+def test_google_redirect_uri_defaults_empty():
+    settings = Settings(database_url="postgresql+psycopg://tester@db.example:5432/app")
+    assert settings.google_redirect_uri == ""
+
+
+@pytest.mark.req("X5")
+def test_google_redirect_uri_reads_env(monkeypatch):
+    uri = "https://portal.example.com/google/callback"
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", uri)
+    settings = Settings(database_url="postgresql+psycopg://tester@db.example:5432/app")
+    assert settings.google_redirect_uri == uri

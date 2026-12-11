@@ -30,3 +30,4 @@ class Settings(BaseSettings):
     email_webhook_signing_secret: SecretStr = SecretStr("")
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
+    google_redirect_uri: str = ""

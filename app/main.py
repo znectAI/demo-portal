@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.auth import create_auth_router
 from app.api.email_webhook import create_email_webhook_router
+from app.api.google_connect import create_google_connect_router
 from app.api.health import create_health_router
 from app.api.owner_settings import create_owner_settings_router
 from app.api.privacy import create_privacy_router
@@ -95,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_web_bff_router(resolved), prefix="/ui/api")
     app.include_router(create_privacy_router(resolved), prefix="/ui/api")
     app.include_router(create_owner_settings_router(resolved), prefix="/ui/api")
+    app.include_router(create_google_connect_router(resolved), prefix="/ui/api")
     app.include_router(create_email_webhook_router(resolved))
 
     # S-005: the email channel's outbox sender (P3), under the provider API key/base URL.
