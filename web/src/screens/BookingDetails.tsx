@@ -14,7 +14,7 @@ import Typography from "@mui/material/Typography";
 
 import { ErrorView } from "../components/ErrorView";
 import { BffError, bffGet } from "../lib/bff";
-import { getSlot, setDetails } from "../lib/booking";
+import { getDetails, getSlot, setDetails } from "../lib/booking";
 
 /** The `/ui/api/booking-form` view model (EX-WEB-7). */
 interface ReminderOption {
@@ -75,10 +75,16 @@ function isValidEmail(value: string): boolean {
 export function BookingDetails(): JSX.Element {
   const navigate = useNavigate();
   const slot = getSlot();
+  const savedDetails = getDetails();
 
   const [state, setState] = useState<ScreenState>({ kind: "loading" });
-  const [values, setValues] = useState<Values>({ name: "", email: "", phone: "", note: "" });
-  const [reminder, setReminder] = useState("");
+  const [values, setValues] = useState<Values>(() => ({
+    name: savedDetails?.name ?? "",
+    email: savedDetails?.email ?? "",
+    phone: savedDetails?.phone ?? "",
+    note: savedDetails?.note ?? "",
+  }));
+  const [reminder, setReminder] = useState(() => savedDetails?.reminder ?? "");
   const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
 
   const nameRef = useRef<HTMLInputElement>(null);

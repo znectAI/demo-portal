@@ -2,10 +2,12 @@ import Box from "@mui/material/Box";
 import { Outlet, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "./components/RequireAuth";
 import { ScreenPlaceholder } from "./components/ScreenPlaceholder";
+import { BookingConfirmation } from "./screens/BookingConfirmation";
 import { BookingDetails } from "./screens/BookingDetails";
 import { OwnerLogin } from "./screens/OwnerLogin";
 import { OwnerSettings } from "./screens/OwnerSettings";
 import { PrivacyNotice } from "./screens/PrivacyNotice";
+import { Review } from "./screens/Review";
 import { SlotList } from "./screens/SlotList";
 
 /**
@@ -27,8 +29,8 @@ export default function App(): JSX.Element {
       {/* Public portal (anonymous) */}
       <Route path="/" element={<SlotList />} />
       <Route path="/book/details" element={<BookingDetails />} />
-      <Route path="/book/review" element={<ScreenPlaceholder title="Check and confirm" />} />
-      <Route path="/book/done" element={<ScreenPlaceholder title="You're booked" />} />
+      <Route path="/book/review" element={<Review />} />
+      <Route path="/book/done" element={<BookingConfirmation />} />
       <Route path="/privacy" element={<PrivacyNotice />} />
 
       {/* The O1 login screen is public; it grants entry to the guarded owner surfaces. */}

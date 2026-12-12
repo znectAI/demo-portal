@@ -37,19 +37,28 @@ export class BffError extends Error {
   readonly traceId: string | undefined;
   readonly reference: string;
   readonly fieldErrors: Record<string, string>;
+  /** The `error.kind` discriminant of a structured problem+json body (EX-WEB-8/9…). */
+  readonly kind: string | undefined;
+  /** The problem+json `title` (e.g. "This time is no longer available." on a kind-less 422). */
+  readonly title: string | undefined;
 
   constructor(
     status: number,
     traceId: string | undefined,
     reference: string,
     fieldErrors: Record<string, string>,
+    kind?: string,
+    message?: string,
+    title?: string,
   ) {
-    super(`BFF request failed with status ${status}`);
+    super(message ?? `BFF request failed with status ${status}`);
     this.name = "BffError";
     this.status = status;
     this.traceId = traceId;
     this.reference = reference;
     this.fieldErrors = fieldErrors;
+    this.kind = kind;
+    this.title = title;
   }
 }
 
@@ -81,16 +90,37 @@ async function request<T>(path: string, init: RequestInit, trace: Traceparent): 
   }
 
   // Best-effort problem+json (P-ADR-006): a non-JSON body still throws a BffError.
-  let problem: { traceId?: unknown; fieldErrors?: unknown } | undefined;
+  let problem:
+    | {
+        traceId?: unknown;
+        title?: unknown;
+        fieldErrors?: unknown;
+        error?: { kind?: unknown; message?: unknown; reference?: unknown };
+      }
+    | undefined;
   try {
-    problem = (await response.json()) as { traceId?: unknown; fieldErrors?: unknown };
+    problem = (await response.json()) as typeof problem;
   } catch {
     problem = undefined;
   }
 
+  const errorBody = problem?.error;
   const traceId = typeof problem?.traceId === "string" ? problem.traceId : undefined;
-  const reference = (traceId ?? trace.traceId).slice(0, 8);
-  throw new BffError(response.status, traceId, reference, normalizeFieldErrors(problem?.fieldErrors));
+  const kind = typeof errorBody?.kind === "string" ? errorBody.kind : undefined;
+  const message = typeof errorBody?.message === "string" ? errorBody.message : undefined;
+  const title = typeof problem?.title === "string" ? problem.title : undefined;
+  const reference =
+    (typeof errorBody?.reference === "string" ? errorBody.reference : undefined) ??
+    (traceId ?? trace.traceId).slice(0, 8);
+  throw new BffError(
+    response.status,
+    traceId,
+    reference,
+    normalizeFieldErrors(problem?.fieldErrors),
+    kind,
+    message,
+    title,
+  );
 }
 
 /** `GET /ui/api/<path>`, with a fresh `traceparent` on every call. */

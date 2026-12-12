@@ -13,12 +13,12 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BffError, bffGet, bffPost } from "../lib/bff";
-import { getSlot, setDetails } from "../lib/booking";
+import { getDetails, getSlot, setDetails } from "../lib/booking";
 import { BookingDetails } from "./BookingDetails";
 
 vi.mock("../lib/booking", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/booking")>();
-  return { ...actual, getSlot: vi.fn(), setDetails: vi.fn() };
+  return { ...actual, getSlot: vi.fn(), getDetails: vi.fn(), setDetails: vi.fn() };
 });
 
 vi.mock("../lib/bff", async (importOriginal) => {
@@ -27,6 +27,7 @@ vi.mock("../lib/bff", async (importOriginal) => {
 });
 
 const getSlotMock = vi.mocked(getSlot);
+const getDetailsMock = vi.mocked(getDetails);
 const setDetailsMock = vi.mocked(setDetails);
 const bffGetMock = vi.mocked(bffGet);
 const bffPostMock = vi.mocked(bffPost);
@@ -86,10 +87,12 @@ async function fieldError(field: RegExp, message: string): Promise<HTMLElement> 
 
 beforeEach(() => {
   getSlotMock.mockReset();
+  getDetailsMock.mockReset();
   setDetailsMock.mockReset();
   bffGetMock.mockReset();
   bffPostMock.mockReset();
   getSlotMock.mockReturnValue(SLOT);
+  getDetailsMock.mockReturnValue(null);
   bffGetMock.mockResolvedValue(FORM_VIEW);
 });
 
@@ -247,5 +250,24 @@ describe("BookingDetails", () => {
     expect(await screen.findByText(NAME_MSG)).toBeInTheDocument();
     expect(screen.getByText(EMAIL_MSG)).toBeInTheDocument();
     expect(screen.getByText(NOTE_MSG)).toBeInTheDocument();
+  });
+
+  it("[UC-001.AC5] prefills the kept name, email, phone, note and reminder after a lost slot", async () => {
+    getDetailsMock.mockReturnValue({
+      name: "A. Customer",
+      email: "customer@example.com",
+      phone: "01234 567890",
+      note: "Back pain",
+      reminder: "1_hour",
+    });
+
+    await renderReadyForm();
+
+    expect(screen.getByLabelText(NAME_LABEL)).toHaveValue("A. Customer");
+    expect(screen.getByLabelText(EMAIL_LABEL)).toHaveValue("customer@example.com");
+    expect(screen.getByLabelText(/phone/i)).toHaveValue("01234 567890");
+    expect(screen.getByLabelText(/note/i)).toHaveValue("Back pain");
+    expect(screen.getByRole("radio", { name: "1 hour before" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "15 minutes before" })).not.toBeChecked();
   });
 });

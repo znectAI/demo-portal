@@ -9,10 +9,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   clearBooking,
+  clearSlot,
+  getConfirmation,
   getDetails,
   getSlot,
+  setConfirmation,
   setDetails,
   setSlot,
+  setSlotTakenNotice,
+  takeSlotTakenNotice,
 } from "./booking";
 
 const SLOT = { start: "2026-12-01T08:00:00Z", end: "2026-12-01T08:30:00Z" };
@@ -67,5 +72,63 @@ describe("booking", () => {
       end: "2026-12-02T09:30:00Z",
     });
     expect(getDetails()).toBeNull();
+  });
+});
+
+// The S-026 S1 additions: the post-confirm holder (P4), the narrower `clearSlot` used by
+// the EX-WEB-8 retry path (drop the slot, keep the details), and the once-only slot-taken
+// notice consumed by P1 on its next mount. Interfaces from docs/plans/issue-70.md.
+describe("confirmation and slot-taken notice (S-026 S1)", () => {
+  const CONFIRMATION = {
+    reference: "APT-0001",
+    dateTime: "Tuesday 1 December, 09:00",
+    cancelNote: "To cancel or change, please call 01234 567890",
+  };
+
+  it("getConfirmation returns null before a booking has been confirmed", () => {
+    expect(getConfirmation()).toBeNull();
+  });
+
+  it("setConfirmation stores the view with the email and getConfirmation returns them", () => {
+    setConfirmation(CONFIRMATION, "customer@example.com");
+    expect(getConfirmation()).toEqual({
+      view: CONFIRMATION,
+      email: "customer@example.com",
+    });
+  });
+
+  it("clearSlot clears only the slot and keeps the entered details", () => {
+    setSlot(SLOT);
+    setDetails(DETAILS);
+
+    clearSlot();
+
+    expect(getSlot()).toBeNull();
+    expect(getDetails()).toEqual(DETAILS);
+  });
+
+  it("takeSlotTakenNotice returns false before the notice has been set", () => {
+    expect(takeSlotTakenNotice()).toBe(false);
+  });
+
+  it("takeSlotTakenNotice returns the flag once and clears it", () => {
+    setSlotTakenNotice();
+
+    expect(takeSlotTakenNotice()).toBe(true);
+    expect(takeSlotTakenNotice()).toBe(false);
+  });
+
+  it("clearBooking also clears the confirmation and the slot-taken notice", () => {
+    setSlot(SLOT);
+    setDetails(DETAILS);
+    setConfirmation(CONFIRMATION, "customer@example.com");
+    setSlotTakenNotice();
+
+    clearBooking();
+
+    expect(getSlot()).toBeNull();
+    expect(getDetails()).toBeNull();
+    expect(getConfirmation()).toBeNull();
+    expect(takeSlotTakenNotice()).toBe(false);
   });
 });
