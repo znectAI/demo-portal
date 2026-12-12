@@ -78,9 +78,10 @@ def _call(
     Likewise a timeout/connection error or any other non-2xx status raises
     ``TemporaryFailure`` (worth a later retry).
 
-    With ``gone_ok`` the caller opts into treating 404/410 as "not found" rather than
-    a permanent error: those responses are returned for the caller to translate into
-    its own "gone" result instead of raising.
+    With ``gone_ok`` the caller opts into treating 410 (Gone) as "not found" rather than
+    a permanent error: that response is returned for the caller to translate into its
+    own "gone" result instead of raising. A 404 stays a definite client error — the
+    caller counts it as a "could not read" error rather than a deletion.
     """
     try:
         response = client.request(method, url, **kwargs)
@@ -89,7 +90,7 @@ def _call(
 
     if response.status_code == 429:
         raise senders.TemporaryFailure(f"{context} rate limited: HTTP 429")
-    if gone_ok and response.status_code in (404, 410):
+    if gone_ok and response.status_code == 410:
         return response
     if response.is_client_error:
         raise senders.PermanentFailure(f"{context}: HTTP {response.status_code}")
@@ -313,10 +314,10 @@ def get_event(
     """Read one event by id (S-016).
 
     Returns ``EventTime`` for a live timed event; ``None`` when the event is gone —
-    HTTP 404, HTTP 410, or a 200 whose body has ``status: "cancelled"`` (a cancelled
-    event has no required ``start``/``end``). A live 200 missing
-    ``start.dateTime``/``end.dateTime`` raises ``PermanentFailure``; other 4xx too;
-    429/5xx/timeout raise ``TemporaryFailure``.
+    HTTP 410, or a 200 whose body has ``status: "cancelled"`` (a cancelled event has
+    no required ``start``/``end``). A live 200 missing
+    ``start.dateTime``/``end.dateTime`` raises ``PermanentFailure``; other 4xx
+    (including 404 "could not read") too; 429/5xx/timeout raise ``TemporaryFailure``.
     """
     url = f"{GOOGLE_CALENDAR_BASE_URL}/calendars/{calendar_id}/events/{event_id}"
     with _owned_client(client) as owned:
@@ -328,7 +329,7 @@ def get_event(
             gone_ok=True,
             headers={"Authorization": f"Bearer {access_token}"},
         )
-        if response.status_code in (404, 410):
+        if response.status_code == 410:
             return None
         body = response.json()
         if body.get("status") == "cancelled":

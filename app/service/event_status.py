@@ -26,7 +26,7 @@ from app.service.busy_cache import BusyInterval, busy_cache
 
 @dataclass(frozen=True)
 class EventDeleted:
-    """The Google event is gone (200 ``status=cancelled``, 404 or 410)."""
+    """The Google event is gone (200 ``status=cancelled`` or HTTP 410)."""
 
 
 @dataclass(frozen=True)

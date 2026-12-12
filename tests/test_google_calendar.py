@@ -653,12 +653,23 @@ def test_get_event_none_on_cancelled_200():
 
 
 @pytest.mark.req("P1")
-@pytest.mark.parametrize("status_code", [404, 410])
-def test_get_event_none_on_404_and_410(status_code):
+def test_get_event_none_on_410():
+    # A 410 (Gone) means the event was deleted: it reads as gone, not an error.
     def handler(request):
-        return httpx.Response(status_code)
+        return httpx.Response(410)
 
     assert _read_client(handler) is None
+
+
+@pytest.mark.req("P1")
+def test_get_event_permanent_failure_on_404():
+    # A 404 is "could not read" (wrong calendar/id, not a deletion): it raises so the
+    # poll counts an error and leaves the appointment unchanged.
+    def handler(request):
+        return httpx.Response(404)
+
+    with pytest.raises(senders.PermanentFailure):
+        _read_client(handler)
 
 
 @pytest.mark.req("P1")
