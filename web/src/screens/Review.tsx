@@ -36,6 +36,10 @@ interface BookingFormView {
 const TITLE = "Check and confirm";
 const LOADING_MESSAGE = "Loading your details…";
 const UNEXPECTED_MESSAGE = "Something went wrong. Please try again.";
+// EX-WEB-9: the email-limit message when a 422 carries no ``fieldErrors`` and no
+// ``error.kind``. A confirmed ``kind: "limitReached"`` renders the backend message
+// instead, which carries the business phone.
+const LIMIT_MESSAGE = "You already have 2 upcoming appointments. Please call us to book another.";
 const SUBMITTING_LABEL = "Booking…";
 
 type ScreenState =
@@ -90,10 +94,10 @@ function ReviewSummary(props: { view: BookingFormView; details: BookingDetails }
  * the EX-WEB-3 command (with the `captchaToken`) to `/ui/api/bookings`. The 201
  * carries the EX-WEB-2 confirmation to P4; a 409 slot-taken clears the slot,
  * flags the notice and returns to P1 (details kept); a 422 whose `error.kind` is
- * `limitReached` shows the EX-WEB-9 limit message (with the business phone), a
- * 422 with `fieldErrors` shows EX-WEB-6, and anything else (including an
- * unrecognised 422 like a slot that fell out of the bookable window) is the
- * generic EX-WEB-21 view.
+ * `limitReached` shows the backend EX-WEB-9 limit message (with the business
+ * phone), a 422 with `fieldErrors` shows EX-WEB-6, a 422 with neither falls back
+ * to the EX-WEB-9 limit message, and `5xx`/network failures are the generic
+ * EX-WEB-21 view.
  */
 export function Review(): JSX.Element {
   const navigate = useNavigate();
@@ -170,7 +174,7 @@ export function Review(): JSX.Element {
           } else if (Object.keys(error.fieldErrors).length > 0) {
             setSubmitError({ kind: "fields", fieldErrors: error.fieldErrors });
           } else {
-            setSubmitError({ kind: "unexpected", reference: error.reference });
+            setSubmitError({ kind: "limit", reference: error.reference, message: LIMIT_MESSAGE });
           }
         } else {
           setSubmitError({ kind: "unexpected", reference: error.reference });
