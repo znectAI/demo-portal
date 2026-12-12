@@ -232,15 +232,19 @@ def test_ac3_run_forever_writes_one_heartbeat_per_loop(monkeypatch):
 def test_ac4_registered_jobs_names_and_schedules():
     jobs = sched.REGISTERED_JOBS
 
-    assert [j.name for j in jobs] == ["outbox", "daily_update", "retention"]
+    # S-016 appends ``event_status`` at a 5-minute interval so a deletion is seen within
+    # the 15-minute window (NFR-4).
+    assert [j.name for j in jobs] == ["outbox", "daily_update", "retention", "event_status"]
 
-    outbox, daily, retention = jobs
+    outbox, daily, retention, event_status = jobs
     assert outbox.interval == timedelta(seconds=60)
     assert outbox.daily_at is None
     assert daily.interval is None
     assert daily.daily_at == "07:00"
     assert retention.interval is None
     assert retention.daily_at == "03:00"
+    assert event_status.interval == timedelta(minutes=5)
+    assert event_status.daily_at is None
 
     # Exactly one schedule per job.
     for job in jobs:

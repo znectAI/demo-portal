@@ -15,6 +15,7 @@ from app.integrations.google_calendar import (
     GoogleCalendarEventSender,
     refresh_access_token,
 )
+from app.jobs import event_status
 from app.jobs.outbox import register_sender, register_sync
 from app.service.booking import load_google_credentials
 from app.service.calendar_sync import CalendarSyncHandler
@@ -59,4 +60,12 @@ def register_senders(settings: Settings) -> None:
     register_sync(
         GOOGLE_CALENDAR_CHANNEL,
         CalendarSyncHandler(database_url=settings.database_url),
+    )
+    event_status.register_reader_factory(
+        event_status.make_reader_factory(
+            database_url=settings.database_url,
+            encryption_key=settings.encryption_key.get_secret_value(),
+            client_id=settings.google_client_id,
+            client_secret=settings.google_client_secret.get_secret_value(),
+        )
     )
