@@ -22,9 +22,17 @@ from app.api.owner_settings import create_owner_settings_router
 from app.api.privacy import create_privacy_router
 from app.api.web_bff import create_web_bff_router
 from app.config import Settings
+from app.integrations import senders
 from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
-from app.jobs.outbox import register_sender
+from app.integrations.google_calendar import (
+    GOOGLE_CALENDAR_CHANNEL,
+    GoogleCalendarEventSender,
+    refresh_access_token,
+)
+from app.jobs.outbox import register_sender, register_sync
 from app.observability import current_trace_id, new_trace
+from app.service.booking import load_google_credentials
+from app.service.calendar_sync import CalendarSyncHandler
 
 logger = logging.getLogger("app.api")
 
@@ -107,6 +115,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             base_url=resolved.email_api_base_url,
             database_url=resolved.database_url,
         ),
+    )
+
+    # S-011: the Google channel's outbox sender and sync handler. The access-token
+    # callable loads the decrypted refresh token and refreshes it per send; a
+    # not-connected connection is a retryable (TemporaryFailure) state so the row stays
+    # Pending and the sync handler still drives the owner's 1-hour/final alerts.
+    def _google_access_token() -> str:
+        creds = load_google_credentials(
+            resolved.database_url,
+            resolved.encryption_key.get_secret_value(),
+        )
+        if creds is None:
+            raise senders.TemporaryFailure("Google Calendar is not connected")
+        return refresh_access_token(
+            refresh_token=creds.refresh_token,
+            client_id=resolved.google_client_id,
+            client_secret=resolved.google_client_secret.get_secret_value(),
+        ).access_token
+
+    register_sender(
+        GOOGLE_CALENDAR_CHANNEL,
+        GoogleCalendarEventSender(get_access_token=_google_access_token),
+    )
+    register_sync(
+        GOOGLE_CALENDAR_CHANNEL,
+        CalendarSyncHandler(database_url=resolved.database_url),
     )
 
     @app.middleware("http")
