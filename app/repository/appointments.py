@@ -7,7 +7,9 @@ translates the INV-1 duplicate-Booked-start ``IntegrityError`` into ``Appointmen
 (INV-3: at most 2 upcoming Booked appointments per email); ``load_booked_intervals``
 returns the Booked start/end pairs within a window (for merging into the slot list); and
 ``count_created_between`` / ``count_created_cancelled_between`` / ``count_scheduled_between``
-are the three daily-update counts (UC-003, S1) over ``created_at`` / ``start_time``.
+are the three daily-update counts (UC-003, S1) over ``created_at`` / ``start_time``;
+``load_synced_booked`` (S-016) lists the not-ended Synced Booked rows to poll for
+deleted/moved events, and ``mark_cancelled`` (S-016) flips only ``status``.
 
 ``reminder_due_time`` is derived from ``start_time`` and ``reminder_choice`` and never
 stored, so it has no column here. Only the repository imports SQLAlchemy (P-ADR-006
@@ -23,6 +25,7 @@ from sqlalchemy.exc import IntegrityError
 from app.canonical.enums import AppointmentStatus, GoogleSyncStatus
 from app.canonical.models import Appointment
 from app.repository import tables
+from app.repository.mappers import appointment_from_row
 
 # The standalone Postgres sequence created by migration 0004.
 _REFERENCE_SEQ = sa.Sequence("appointment_reference_seq")
@@ -190,3 +193,41 @@ def load_booked_intervals(
         .order_by(tables.appointments.c.start_time)
     )
     return [(row.start_time, row.end_time) for row in conn.execute(stmt)]
+
+
+def load_synced_booked(conn: Connection, now: datetime) -> list[Appointment]:
+    """Return the not-ended Booked+Synced appointments whose event should be polled (S-016).
+
+    Only rows that still hold a ``google_event_id`` and have not ended
+    (``end_time > now``) are candidates for the event-status poll: a Synced, not-yet-
+    ended Booked appointment whose event may since have been cancelled or moved in
+    Google Calendar. Rows are mapped via ``appointment_from_row`` and ordered by
+    ``reference`` so the poll runs in a stable order.
+    """
+    stmt = (
+        sa.select(tables.appointments)
+        .where(
+            tables.appointments.c.status == AppointmentStatus.BOOKED.value,
+            tables.appointments.c.google_sync_status == GoogleSyncStatus.SYNCED.value,
+            tables.appointments.c.google_event_id.is_not(None),
+            tables.appointments.c.end_time > now,
+        )
+        .order_by(tables.appointments.c.reference)
+    )
+    return [appointment_from_row(row) for row in conn.execute(stmt).mappings()]
+
+
+def mark_cancelled(conn: Connection, reference: str) -> None:
+    """Flip only ``status`` to Cancelled for ``reference`` (S-016).
+
+    The INV-1 partial unique index (one Booked start) and every ``status='Booked'``
+    filter release the slot once the status leaves Booked, so no other column changes:
+    ``google_sync_status`` stays ``Synced``, ``reminder_status``/``flagged`` and the
+    times are untouched — the reminder job (S-017) and flag list skip Cancelled by
+    ``status``.
+    """
+    conn.execute(
+        sa.update(tables.appointments)
+        .where(tables.appointments.c.reference == reference)
+        .values(status=AppointmentStatus.CANCELLED.value)
+    )
