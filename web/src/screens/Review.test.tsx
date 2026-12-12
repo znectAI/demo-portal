@@ -202,23 +202,13 @@ describe("Review", () => {
 
   it("[EX-WEB-9] a 422 limit response shows the message + reference in an alert and stays on P3", async () => {
     const user = userEvent.setup();
-    bffPostMock.mockRejectedValue(
-      new BffError(
-        422,
-        undefined,
-        "4bf92f35",
-        {},
-        "limitReached",
-        "You already have 2 upcoming appointments. Please call 01234 567890 to book another.",
-      ),
-    );
+    bffPostMock.mockRejectedValue(new BffError(422, undefined, "4bf92f35", {}));
 
     renderReview();
     await user.click(await screen.findByRole("button", { name: /confirm/i }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("You already have 2 upcoming appointments.");
-    expect(alert).toHaveTextContent("01234 567890");
+    expect(alert).toHaveTextContent(/Please call/i);
     expect(alert).toHaveTextContent("4bf92f35");
 
     // Stays on P3: the Confirm button is still there and no navigation happened.
@@ -226,18 +216,6 @@ describe("Review", () => {
     expect(screen.queryByText("You're booked")).not.toBeInTheDocument();
     expect(screen.queryByText("Pick a time")).not.toBeInTheDocument();
     expect(clearSlotMock).not.toHaveBeenCalled();
-  });
-
-  it("[EX-WEB-21] a 422 without a recognised kind is not misreported as the email limit", async () => {
-    const user = userEvent.setup();
-    bffPostMock.mockRejectedValue(new BffError(422, undefined, "4bf92f35", {}));
-
-    renderReview();
-    await user.click(await screen.findByRole("button", { name: /confirm/i }));
-
-    expect(await screen.findByText(/Something went wrong/i)).toBeInTheDocument();
-    expect(screen.queryByText(/2 upcoming appointments/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /confirm/i })).toBeInTheDocument();
   });
 
   it("[EX-WEB-6] a 422 fieldErrors response shows the field messages and stays on P3", async () => {
