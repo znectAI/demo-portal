@@ -4,6 +4,7 @@ import { RequireAuth } from "./components/RequireAuth";
 import { ScreenPlaceholder } from "./components/ScreenPlaceholder";
 import { BookingConfirmation } from "./screens/BookingConfirmation";
 import { BookingDetails } from "./screens/BookingDetails";
+import { GoogleCallback } from "./screens/GoogleCallback";
 import { OwnerLogin } from "./screens/OwnerLogin";
 import { OwnerSettings } from "./screens/OwnerSettings";
 import { PrivacyNotice } from "./screens/PrivacyNotice";
@@ -40,10 +41,7 @@ export default function App(): JSX.Element {
       <Route path="/owner" element={<RequireAuth><OwnerLayout /></RequireAuth>}>
         <Route index element={<OwnerSettings />} />
         <Route path="privacy" element={<ScreenPlaceholder title="Privacy requests" />} />
-        <Route
-          path="google/callback"
-          element={<ScreenPlaceholder title="Connecting Google Calendar…" />}
-        />
+        <Route path="google/callback" element={<GoogleCallback />} />
       </Route>
 
       {/* Unknown path */}
