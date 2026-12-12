@@ -5,12 +5,12 @@ under ``EMAIL_CHANNEL``, built from the ``Settings`` values, so ``app.main`` and
 job entry points share a single composition function instead of inline wiring.
 """
 
-from app.jobs.wiring import register_senders
 from pydantic import SecretStr
 
 from app.config import Settings
 from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
 from app.jobs import outbox
+from app.jobs.wiring import register_senders
 
 # Placeholder, not a credential: keep the literal out of a keyword-named field.
 _AUTH_MATERIAL = "auth-material-value"
