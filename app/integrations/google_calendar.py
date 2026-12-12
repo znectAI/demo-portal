@@ -52,12 +52,21 @@ class BusyInterval:
     end: datetime
 
 
+@dataclass(frozen=True)
+class EventTime:
+    """A live event's start/end instants, in UTC (S-016)."""
+
+    start: datetime
+    end: datetime
+
+
 def _call(
     client: httpx.Client,
     method: str,
     url: str,
     *,
     context: str,
+    gone_ok: bool = False,
     **kwargs: Any,
 ) -> httpx.Response:
     """Run one request and map transport/HTTP errors onto the sender contract.
@@ -68,6 +77,10 @@ def _call(
     sender-supplied delay, so the normal capped exponential backoff (NFR-4) applies.
     Likewise a timeout/connection error or any other non-2xx status raises
     ``TemporaryFailure`` (worth a later retry).
+
+    With ``gone_ok`` the caller opts into treating 404/410 as "not found" rather than
+    a permanent error: those responses are returned for the caller to translate into
+    its own "gone" result instead of raising.
     """
     try:
         response = client.request(method, url, **kwargs)
@@ -76,6 +89,8 @@ def _call(
 
     if response.status_code == 429:
         raise senders.TemporaryFailure(f"{context} rate limited: HTTP 429")
+    if gone_ok and response.status_code in (404, 410):
+        return response
     if response.is_client_error:
         raise senders.PermanentFailure(f"{context}: HTTP {response.status_code}")
     if not response.is_success:
@@ -286,6 +301,45 @@ def recheck_freebusy(
         return cached
     finally:
         client.close()
+
+
+def get_event(
+    *,
+    calendar_id: str,
+    event_id: str,
+    access_token: str,
+    client: httpx.Client | None = None,
+) -> EventTime | None:
+    """Read one event by id (S-016).
+
+    Returns ``EventTime`` for a live timed event; ``None`` when the event is gone —
+    HTTP 404, HTTP 410, or a 200 whose body has ``status: "cancelled"`` (a cancelled
+    event has no required ``start``/``end``). A live 200 missing
+    ``start.dateTime``/``end.dateTime`` raises ``PermanentFailure``; other 4xx too;
+    429/5xx/timeout raise ``TemporaryFailure``.
+    """
+    url = f"{GOOGLE_CALENDAR_BASE_URL}/calendars/{calendar_id}/events/{event_id}"
+    with _owned_client(client) as owned:
+        response = _call(
+            owned,
+            "GET",
+            url,
+            context="Google Calendar event read",
+            gone_ok=True,
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if response.status_code in (404, 410):
+            return None
+        body = response.json()
+        if body.get("status") == "cancelled":
+            return None
+        start = (body.get("start") or {}).get("dateTime")
+        end = (body.get("end") or {}).get("dateTime")
+        if not start or not end:
+            raise senders.PermanentFailure(
+                "Google Calendar event read: live 200 is missing start/end dateTime"
+            )
+        return EventTime(start=_parse_instant(start), end=_parse_instant(end))
 
 
 class GoogleCalendarEventSender:
