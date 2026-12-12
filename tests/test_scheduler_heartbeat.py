@@ -63,9 +63,7 @@ def test_ac3_heartbeat_upserts_single_row(applied_migrations, _clean_heartbeat):
 
     assert read_heartbeat(applied_migrations) == later
     with sa.create_engine(applied_migrations).connect() as conn:
-        count = conn.execute(
-            sa.text("SELECT count(*) FROM scheduler_heartbeat")
-        ).scalar_one()
+        count = conn.execute(sa.text("SELECT count(*) FROM scheduler_heartbeat")).scalar_one()
     assert count == 1
 
 

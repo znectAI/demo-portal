@@ -85,9 +85,7 @@ def _load_appointment(url: str, reference: str) -> dict:
     with sa.create_engine(url).connect() as conn:
         return dict(
             conn.execute(
-                sa.select(tables.appointments).where(
-                    tables.appointments.c.reference == reference
-                )
+                sa.select(tables.appointments).where(tables.appointments.c.reference == reference)
             )
             .mappings()
             .one()
