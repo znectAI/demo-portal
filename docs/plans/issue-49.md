@@ -11,7 +11,8 @@ Add the two BFF-side anti-abuse checks to `POST /ui/api/bookings` (UC-001 Confir
 in-memory sliding-window rate limit of 10 booking attempts per IP per hour, and a Cloudflare
 Turnstile token verification before the request is mapped to a booking command. A rate-limited and
 a CAPTCHA-failed request both return the EX-WEB-10 / EX-WEB-11 error views, and the P3 Review
-screen renders them.
+screen renders them. After any failed Confirm, P3 resets the Turnstile widget (`resetCaptcha()`) so
+the next attempt sends a fresh token.
 
 ## Interfaces
 
@@ -51,6 +52,8 @@ Google/email secrets). `.env.example`: add `TURNSTILE_SECRET_KEY=`.
 `web/src/screens/Review.tsx` (P3): widen the 422 guard so `error.kind` in `{"limitReached",
 "rateLimited", "captchaFailed"}` renders the same message-plus-reference alert above Confirm
 (screens.md "2 upcoming already / too many attempts / CAPTCHA failed" state) and stays on P3.
+Call `resetCaptcha()` once inside the `catch` handler (replacing the 409-only call) so **every**
+failed Confirm — 409, any 422, 5xx and network — resets the widget for the next attempt.
 
 ## Files to change
 
@@ -63,8 +66,10 @@ Google/email secrets). `.env.example`: add `TURNSTILE_SECRET_KEY=`.
 - `tests/test_anti_abuse.py` — new unit tests for `RateLimiter` and `verify_token`.
 - `tests/test_booking_api.py` — clear `booking_rate_limiter` in the autouse `_clean` fixture; add
   the endpoint tests for UC-001.AC12 / EX-WEB-10 / EX-WEB-11.
-- `web/src/screens/Review.tsx` — render `rateLimited` / `captchaFailed` 422 kinds.
-- `web/src/screens/Review.test.tsx` — tests for the two new P3 error views.
+- `web/src/screens/Review.tsx` — render `rateLimited` / `captchaFailed` 422 kinds; reset the
+  widget (`resetCaptcha()`) on every failed Confirm.
+- `web/src/screens/Review.test.tsx` — tests for the two new P3 error views, each asserting
+  `resetCaptcha()` ran.
 
 ## Size
 
@@ -97,7 +102,7 @@ Diff lines: ~360 (rate limiter + turnstile client + route wiring + frontend guar
   depends_on: [S3]
   files: [web/src/screens/Review.tsx]
   done_when: Review renders the backend message + reference for rateLimited and captchaFailed 422s
-    and stays on P3
+    and stays on P3, and calls resetCaptcha() after every failed Confirm (409, 422, 5xx, network)
 ```
 
 ## Acceptance criteria
@@ -119,7 +124,10 @@ Diff lines: ~360 (rate limiter + turnstile client + route wiring + frontend guar
 - `tests/test_anti_abuse.py::test_turnstile_verify_token_*` — `@pytest.mark.req("NFR-9")`:
   success / rejected / unavailable via `httpx.MockTransport`.
 - `web/src/screens/Review.test.tsx` — two tests titled `[EX-WEB-10]` and `[EX-WEB-11]`: a 422 with
-  `kind` `rateLimited` / `captchaFailed` shows the message + reference above Confirm and stays on P3.
+  `kind` `rateLimited` / `captchaFailed` shows the message + reference above Confirm, stays on P3,
+  and asserts `resetCaptcha()` was called. The existing `[EX-WEB-8]` 409 test keeps its
+  `resetCaptcha()` assertion; the implementation resets in the shared `catch`, so the same test
+  doubles as evidence the other failing paths (fields, kind-less 422, 5xx, network) reset too.
 - Existing `tests/test_booking_api.py` tests keep passing unchanged: the `_clean` fixture clears
   `booking_rate_limiter`, and an empty `turnstile_secret_key` skips verification.
 
@@ -137,5 +145,8 @@ Diff lines: ~360 (rate limiter + turnstile client + route wiring + frontend guar
   `error`-view branch the UI already renders for email-limit, consistent with constitution rule 12.
 - The Turnstile **site key stays the web's build-time `TURNSTILE_SITE_KEY`** (S-026); this story
   adds only the server-side secret and verification.
+- `resetCaptcha()` and its mock already exist (`web/src/components/Turnstile.tsx`, S-026); S4 only
+  moves the call site so it runs on every failed Confirm. It is a no-op when the widget is inert
+  (empty site key) or absent, so the reset never throws.
 
 Ready.
