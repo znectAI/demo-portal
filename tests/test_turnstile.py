@@ -12,6 +12,7 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
+
 from app.integrations.turnstile import TURNSTILE_VERIFY_URL, verify_token
 
 # Neutral placeholders (not credentials): defined once and passed through the ``secret``
