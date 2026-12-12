@@ -52,8 +52,8 @@ def _appointment(reference: str, start_time: datetime) -> Appointment:
     )
 
 
-def _seed_appointment(url: str, reference: str) -> None:
-    appointment = _appointment(reference, datetime(2026, 12, 1, 14, 0, tzinfo=UTC))
+def _seed_appointment(url: str, reference: str, start: datetime | None = None) -> None:
+    appointment = _appointment(reference, start or datetime(2026, 12, 1, 14, 0, tzinfo=UTC))
     with sa.create_engine(url).connect() as conn:
         with conn.begin():
             insert_appointment(conn, appointment)
@@ -117,7 +117,8 @@ def test_mark_google_synced_sets_event_id_and_synced(applied_migrations):
 @pytest.mark.req("UC-001.AC3")
 def test_mark_google_synced_only_touches_matching_reference(applied_migrations):
     _seed_appointment(applied_migrations, "APT-0001")
-    _seed_appointment(applied_migrations, "APT-0002")
+    # a different slot: two Booked appointments may not overlap (migration 0005)
+    _seed_appointment(applied_migrations, "APT-0002", datetime(2026, 12, 1, 15, 0, tzinfo=UTC))
 
     with sa.create_engine(applied_migrations).connect() as conn:
         with conn.begin():
