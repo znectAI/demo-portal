@@ -19,8 +19,11 @@ from datetime import datetime
 
 from app.observability import new_trace
 from app.repository import retention as repo
+from app.repository.jobs import try_advisory_lock
 
 logger = logging.getLogger("app.jobs")
+
+_JOB_NAME = "retention"
 
 # The RetentionRun field each table's affected-row count maps to.
 _FIELD_BY_TABLE = {
@@ -42,21 +45,34 @@ class RetentionRun:
 
 
 def run(database_url: str, now: datetime) -> RetentionRun:
-    """The P7 daily retention job: apply the rules and return the per-table counts."""
+    """The P7 daily retention job: apply the rules and return the per-table counts.
+
+    Starts its own trace, takes the job's advisory lock (P7 "one run at a time"),
+    and when another process already holds it logs "skipped" and returns an
+    all-zero result without applying any rule. Otherwise applies each
+    ``RETENTION_RULES`` entry and returns the counts.
+    """
     new_trace()
+    with try_advisory_lock(database_url, _JOB_NAME) as acquired:
+        if not acquired:
+            logger.info(
+                "retention skipped: already running",
+                extra={"layer": "jobs", "event": "job"},
+            )
+            return RetentionRun()
 
-    counts = {field: 0 for field in _FIELD_BY_TABLE.values()}
-    for rule in repo.RETENTION_RULES:
-        counts[_FIELD_BY_TABLE[rule.table]] = repo.apply_rule(database_url, rule, now)
-    result = RetentionRun(**counts)
+        counts = {field: 0 for field in _FIELD_BY_TABLE.values()}
+        for rule in repo.RETENTION_RULES:
+            counts[_FIELD_BY_TABLE[rule.table]] = repo.apply_rule(database_url, rule, now)
+        result = RetentionRun(**counts)
 
-    logger.info(
-        "retention: appointments_anonymised=%d email_log_deleted=%d "
-        "audit_log_deleted=%d outbox_deleted=%d",
-        result.appointments_anonymised,
-        result.email_log_deleted,
-        result.audit_log_deleted,
-        result.outbox_deleted,
-        extra={"layer": "jobs", "event": "retention_run"},
-    )
-    return result
+        logger.info(
+            "retention: appointments_anonymised=%d email_log_deleted=%d "
+            "audit_log_deleted=%d outbox_deleted=%d",
+            result.appointments_anonymised,
+            result.email_log_deleted,
+            result.audit_log_deleted,
+            result.outbox_deleted,
+            extra={"layer": "jobs", "event": "retention_run"},
+        )
+        return result

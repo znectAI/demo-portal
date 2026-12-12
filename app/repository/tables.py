@@ -142,3 +142,13 @@ sessions = sa.Table(
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("last_seen_at", sa.DateTime(timezone=True), nullable=False),
 )
+
+# Scheduler heartbeat (X1 / NFR-7): operational platform infrastructure, not a canonical
+# entity. One row at the fixed ``id = 1`` whose ``last_beat_at`` the scheduler rewrites
+# once per loop so ``/health/ready`` can report the scheduler's last beat.
+scheduler_heartbeat = sa.Table(
+    "scheduler_heartbeat",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("last_beat_at", sa.DateTime(timezone=True), nullable=False),
+)

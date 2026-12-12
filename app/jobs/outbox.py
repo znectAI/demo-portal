@@ -23,6 +23,7 @@ Only the repository imports SQLAlchemy (P-ADR-006 rule 4); this module imports t
 repository and integrations, never ``sqlalchemy``/``httpx``.
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
@@ -30,9 +31,14 @@ from typing import TYPE_CHECKING, Any, Protocol
 from app.integrations import senders
 from app.observability import mask_pii, new_trace
 from app.repository import outbox as repo
+from app.repository.jobs import try_advisory_lock
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+logger = logging.getLogger("app.jobs")
+
+_JOB_NAME = "outbox"
 
 _registry: dict[str, senders.Sender] = {}
 
@@ -165,12 +171,21 @@ def send_now(database_url: str, now: datetime, row_ids: "Sequence[int]") -> None
 def run(database_url: str, now: datetime, *, limit: int = 100) -> OutboxRun:
     """The P7 retry job: drain the due rows and return the ``OutboxRun`` counts.
 
-    Starts its own run trace, loads pending rows with ``next_attempt_at <= now`` in
-    due order, and dispatches each.
+    Starts its own run trace, takes the job's advisory lock (P7 "one run at a
+    time"), and when another process already holds it logs "skipped" and returns
+    an all-zero result without loading any rows. Otherwise loads pending rows
+    with ``next_attempt_at <= now`` in due order and dispatches each.
     """
     new_trace()
-    counts = {"dispatched": 0, "sent": 0, "retried": 0, "failed": 0}
-    for row in repo.load_due(database_url, now, limit):
-        counts["dispatched"] += 1
-        counts[_dispatch(database_url, now, row)] += 1
-    return OutboxRun(**counts)
+    with try_advisory_lock(database_url, _JOB_NAME) as acquired:
+        if not acquired:
+            logger.info(
+                "outbox skipped: already running",
+                extra={"layer": "jobs", "event": "job"},
+            )
+            return OutboxRun()
+        counts = {"dispatched": 0, "sent": 0, "retried": 0, "failed": 0}
+        for row in repo.load_due(database_url, now, limit):
+            counts["dispatched"] += 1
+            counts[_dispatch(database_url, now, row)] += 1
+        return OutboxRun(**counts)
