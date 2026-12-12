@@ -268,6 +268,59 @@ describe("Review", () => {
     expect(screen.queryByText("You're booked")).not.toBeInTheDocument();
   });
 
+  it("[EX-WEB-10] a 422 rateLimited response shows the message + reference and resets the captcha", async () => {
+    const user = userEvent.setup();
+    bffPostMock.mockRejectedValue(
+      new BffError(
+        422,
+        undefined,
+        "4bf92f35",
+        {},
+        "rateLimited",
+        "Too many attempts. Please try again later or call 01234 567890.",
+      ),
+    );
+
+    renderReview();
+    await user.click(await screen.findByRole("button", { name: /confirm/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Too many attempts. Please try again later or call 01234 567890.");
+    expect(alert).toHaveTextContent("4bf92f35");
+
+    // Stays on P3 and the widget is reset so the next attempt sends a fresh token.
+    expect(screen.getByRole("button", { name: /confirm/i })).toBeInTheDocument();
+    expect(screen.queryByText("You're booked")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pick a time")).not.toBeInTheDocument();
+    expect(resetCaptchaMock).toHaveBeenCalledOnce();
+  });
+
+  it("[EX-WEB-11] a 422 captchaFailed response shows the message + reference and resets the captcha", async () => {
+    const user = userEvent.setup();
+    bffPostMock.mockRejectedValue(
+      new BffError(
+        422,
+        undefined,
+        "4bf92f35",
+        {},
+        "captchaFailed",
+        "We couldn't check that you're not a robot. Please try again or call 01234 567890.",
+      ),
+    );
+
+    renderReview();
+    await user.click(await screen.findByRole("button", { name: /confirm/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We couldn't check that you're not a robot. Please try again or call 01234 567890.");
+    expect(alert).toHaveTextContent("4bf92f35");
+
+    expect(screen.getByRole("button", { name: /confirm/i })).toBeInTheDocument();
+    expect(screen.queryByText("You're booked")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pick a time")).not.toBeInTheDocument();
+    expect(resetCaptchaMock).toHaveBeenCalledOnce();
+  });
+
   it("[EX-WEB-21] a 5xx response shows the generic unexpected-error view", async () => {
     const user = userEvent.setup();
     bffPostMock.mockRejectedValue(new BffError(500, undefined, "4bf92f35", {}));

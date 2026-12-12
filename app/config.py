@@ -31,3 +31,4 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
     google_redirect_uri: str = ""
+    turnstile_secret_key: SecretStr = SecretStr("")

@@ -96,3 +96,15 @@ def test_google_redirect_uri_reads_env(monkeypatch):
     monkeypatch.setenv("GOOGLE_REDIRECT_URI", uri)
     settings = Settings(database_url="postgresql+psycopg://tester@db.example:5432/app")
     assert settings.google_redirect_uri == uri
+
+
+# ------------------------------------------------------ Turnstile secret (S-012)
+
+
+@pytest.mark.req("X5")
+def test_turnstile_secret_key_defaults_empty_secret():
+    # Like the Google/email secrets, the Turnstile server-side secret is optional so the
+    # standalone configuration tests still build a valid Settings before keys are provided.
+    settings = Settings(database_url="postgresql+psycopg://tester@db.example:5432/app")
+    assert isinstance(settings.turnstile_secret_key, SecretStr)
+    assert settings.turnstile_secret_key.get_secret_value() == ""

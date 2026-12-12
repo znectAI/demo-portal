@@ -36,9 +36,10 @@ interface BookingFormView {
 const TITLE = "Check and confirm";
 const LOADING_MESSAGE = "Loading your details…";
 const UNEXPECTED_MESSAGE = "Something went wrong. Please try again.";
-// EX-WEB-9: only a ``kind: "limitReached"`` 422 renders the email-limit message, and it is the
-// backend's own message (it carries the business phone). A kind-less 422 shows the problem
-// title (e.g. "This time is no longer available."); with no title it is an unexpected error.
+// EX-WEB-9/10/11: a ``kind`` of ``limitReached``, ``rateLimited`` or ``captchaFailed`` renders the
+// backend's own message-plus-reference alert (the email-limit message carries the business phone;
+// the rate-limit and CAPTCHA messages carry the call-this-number fallback). A kind-less 422 shows
+// the problem title (e.g. "This time is no longer available."); with no title it is an unexpected error.
 const SUBMITTING_LABEL = "Booking…";
 
 type ScreenState =
@@ -93,10 +94,12 @@ function ReviewSummary(props: { view: BookingFormView; details: BookingDetails }
  * the EX-WEB-3 command (with the `captchaToken`) to `/ui/api/bookings`. The 201
  * carries the EX-WEB-2 confirmation to P4; a 409 slot-taken clears the slot,
  * flags the notice and returns to P1 (details kept); a 422 whose `error.kind` is
- * `limitReached` shows the backend EX-WEB-9 limit message (with the business
- * phone), a 422 with `fieldErrors` shows EX-WEB-6, a 422 with neither falls back
- * to the EX-WEB-9 limit message, and `5xx`/network failures are the generic
- * EX-WEB-21 view.
+ * `limitReached`, `rateLimited` or `captchaFailed` shows the backend message-plus-
+ * reference alert (EX-WEB-9/10/11), a 422 with `fieldErrors` shows EX-WEB-6, a
+ * 422 with neither falls back to the EX-WEB-9 limit message, and `5xx`/network
+ * failures are the generic EX-WEB-21 view. Every failed Confirm — 409, any 422,
+ * 5xx or network — resets the Turnstile widget so the next attempt sends a fresh
+ * token (S-012 S4).
  */
 export function Review(): JSX.Element {
   const navigate = useNavigate();
@@ -157,14 +160,20 @@ export function Review(): JSX.Element {
       setConfirmation(response.confirmation, details.email);
       navigate("/book/done");
     } catch (error) {
+      // Every failed Confirm resets the widget so the next attempt sends a fresh token
+      // (S-012 S4): 409, any 422, 5xx and network. It is a no-op when the widget is absent.
+      resetCaptcha();
       if (error instanceof BffError) {
         if (error.status === 409) {
           clearSlot();
           setSlotTakenNotice();
-          resetCaptcha();
           navigate("/");
         } else if (error.status === 422) {
-          if (error.kind === "limitReached") {
+          if (
+            error.kind === "limitReached" ||
+            error.kind === "rateLimited" ||
+            error.kind === "captchaFailed"
+          ) {
             setSubmitError({
               kind: "limit",
               reference: error.reference,
