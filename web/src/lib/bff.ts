@@ -39,6 +39,8 @@ export class BffError extends Error {
   readonly fieldErrors: Record<string, string>;
   /** The `error.kind` discriminant of a structured problem+json body (EX-WEB-8/9…). */
   readonly kind: string | undefined;
+  /** The problem+json `title` (e.g. "This time is no longer available." on a kind-less 422). */
+  readonly title: string | undefined;
 
   constructor(
     status: number,
@@ -47,6 +49,7 @@ export class BffError extends Error {
     fieldErrors: Record<string, string>,
     kind?: string,
     message?: string,
+    title?: string,
   ) {
     super(message ?? `BFF request failed with status ${status}`);
     this.name = "BffError";
@@ -55,6 +58,7 @@ export class BffError extends Error {
     this.reference = reference;
     this.fieldErrors = fieldErrors;
     this.kind = kind;
+    this.title = title;
   }
 }
 
@@ -89,6 +93,7 @@ async function request<T>(path: string, init: RequestInit, trace: Traceparent): 
   let problem:
     | {
         traceId?: unknown;
+        title?: unknown;
         fieldErrors?: unknown;
         error?: { kind?: unknown; message?: unknown; reference?: unknown };
       }
@@ -103,6 +108,7 @@ async function request<T>(path: string, init: RequestInit, trace: Traceparent): 
   const traceId = typeof problem?.traceId === "string" ? problem.traceId : undefined;
   const kind = typeof errorBody?.kind === "string" ? errorBody.kind : undefined;
   const message = typeof errorBody?.message === "string" ? errorBody.message : undefined;
+  const title = typeof problem?.title === "string" ? problem.title : undefined;
   const reference =
     (typeof errorBody?.reference === "string" ? errorBody.reference : undefined) ??
     (traceId ?? trace.traceId).slice(0, 8);
@@ -113,6 +119,7 @@ async function request<T>(path: string, init: RequestInit, trace: Traceparent): 
     normalizeFieldErrors(problem?.fieldErrors),
     kind,
     message,
+    title,
   );
 }
 

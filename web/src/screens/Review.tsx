@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Link from "@mui/material/Link";
@@ -36,10 +36,9 @@ interface BookingFormView {
 const TITLE = "Check and confirm";
 const LOADING_MESSAGE = "Loading your details…";
 const UNEXPECTED_MESSAGE = "Something went wrong. Please try again.";
-// EX-WEB-9: the email-limit message when a 422 carries no ``fieldErrors`` and no
-// ``error.kind``. A confirmed ``kind: "limitReached"`` renders the backend message
-// instead, which carries the business phone.
-const LIMIT_MESSAGE = "You already have 2 upcoming appointments. Please call us to book another.";
+// EX-WEB-9: only a ``kind: "limitReached"`` 422 renders the email-limit message, and it is the
+// backend's own message (it carries the business phone). A kind-less 422 shows the problem
+// title (e.g. "This time is no longer available."); with no title it is an unexpected error.
 const SUBMITTING_LABEL = "Booking…";
 
 type ScreenState =
@@ -81,7 +80,7 @@ function ReviewSummary(props: { view: BookingFormView; details: BookingDetails }
         <SummaryRow label="Note" value={note} />
         <SummaryRow label="Reminder" value={reminderLabel} />
       </Box>
-      <Link href="/book/details" underline="hover">
+      <Link component={RouterLink} to="/book/details" underline="hover">
         Edit details
       </Link>
     </>
@@ -173,8 +172,12 @@ export function Review(): JSX.Element {
             });
           } else if (Object.keys(error.fieldErrors).length > 0) {
             setSubmitError({ kind: "fields", fieldErrors: error.fieldErrors });
+          } else if (error.title !== undefined) {
+            // A kind-less 422 (e.g. "This time is no longer available."): show the backend's title,
+            // never the email-limit message, which only a `limitReached` kind may produce.
+            setSubmitError({ kind: "limit", reference: error.reference, message: error.title });
           } else {
-            setSubmitError({ kind: "limit", reference: error.reference, message: LIMIT_MESSAGE });
+            setSubmitError({ kind: "unexpected", reference: error.reference });
           }
         } else {
           setSubmitError({ kind: "unexpected", reference: error.reference });

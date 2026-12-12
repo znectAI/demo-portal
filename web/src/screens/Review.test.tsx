@@ -202,13 +202,16 @@ describe("Review", () => {
 
   it("[EX-WEB-9] a 422 limit response shows the message + reference in an alert and stays on P3", async () => {
     const user = userEvent.setup();
-    bffPostMock.mockRejectedValue(new BffError(422, undefined, "4bf92f35", {}));
+    const limitMessage = "You already have 2 upcoming appointments. Please call us on 555-0100.";
+    bffPostMock.mockRejectedValue(
+      new BffError(422, undefined, "4bf92f35", {}, "limitReached", limitMessage),
+    );
 
     renderReview();
     await user.click(await screen.findByRole("button", { name: /confirm/i }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/Please call/i);
+    expect(alert).toHaveTextContent("555-0100");
     expect(alert).toHaveTextContent("4bf92f35");
 
     // Stays on P3: the Confirm button is still there and no navigation happened.
@@ -216,6 +219,38 @@ describe("Review", () => {
     expect(screen.queryByText("You're booked")).not.toBeInTheDocument();
     expect(screen.queryByText("Pick a time")).not.toBeInTheDocument();
     expect(clearSlotMock).not.toHaveBeenCalled();
+  });
+
+  it("[EX-WEB-9] a kind-less 422 (slot no longer available) shows its title, not the email-limit message", async () => {
+    const user = userEvent.setup();
+    bffPostMock.mockRejectedValue(
+      new BffError(422, undefined, "4bf92f35", {}, undefined, undefined, "This time is no longer available."),
+    );
+
+    renderReview();
+    await user.click(await screen.findByRole("button", { name: /confirm/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("This time is no longer available.");
+    expect(alert).not.toHaveTextContent(/2 upcoming appointments/i);
+  });
+
+  it("[EX-WEB-9] a kind-less 422 with no title is an unexpected error, never the limit message", async () => {
+    const user = userEvent.setup();
+    bffPostMock.mockRejectedValue(new BffError(422, undefined, "4bf92f35", {}));
+
+    renderReview();
+    await user.click(await screen.findByRole("button", { name: /confirm/i }));
+
+    expect(await screen.findByText(/Something went wrong/i)).toBeInTheDocument();
+    expect(screen.queryByText(/2 upcoming appointments/i)).not.toBeInTheDocument();
+  });
+
+  it("[UC-001.AC2] Edit details goes back to P2 inside the app (no page reload)", async () => {
+    const user = userEvent.setup();
+    renderReview();
+    await user.click(await screen.findByRole("link", { name: /edit details/i }));
+    expect(await screen.findByText("Your details")).toBeInTheDocument();
   });
 
   it("[EX-WEB-6] a 422 fieldErrors response shows the field messages and stays on P3", async () => {
