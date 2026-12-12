@@ -98,7 +98,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_google_connect_router(resolved), prefix="/ui/api")
     app.include_router(create_email_webhook_router(resolved))
 
-    # S-005: the email channel's outbox sender (P3), under the provider API key/base URL.
+    # The outbox channel senders and sync handlers (S-005 email, S-011 Google), shared with the
+    # scheduler process (S-027).
     register_senders(resolved)
 
     @app.middleware("http")

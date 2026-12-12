@@ -451,7 +451,7 @@ def test_send_lists_by_portalref_then_creates():
         payload=_payload(), idempotency_key="APT-0001", trace_id=TRACE_ID
     )
 
-    assert result is None
+    assert result == "event-1"
     assert [req.method for req in captured] == ["GET", "POST"]
 
     get_req, post_req = captured
@@ -481,7 +481,7 @@ def test_send_skips_when_event_exists():
         payload=_payload(), idempotency_key="APT-0001", trace_id=TRACE_ID
     )
 
-    assert result is None
+    assert result == "event-1"
     assert [req.method for req in captured] == ["GET"]  # already created: no POST
 
 
@@ -559,3 +559,33 @@ def test_send_missing_envelope_permanent_failure(payload):
         _sender(handler).send(payload=payload, idempotency_key="APT-0001", trace_id=TRACE_ID)
 
     assert called == []  # rejected before any HTTP call
+
+
+@pytest.mark.req("P3")
+def test_send_returns_created_event_id():
+    # On a first-attempt create the sender returns the id of the event it created, so
+    # the sync handler can store it on the appointment (R-AC-3).
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"items": []})
+        return httpx.Response(200, json={"id": "event-1"})
+
+    result = _sender(handler).send(
+        payload=_payload(), idempotency_key="APT-0001", trace_id=TRACE_ID
+    )
+
+    assert result == "event-1"
+
+
+@pytest.mark.req("P3")
+def test_send_returns_existing_event_id():
+    # The de-dup GET found the earlier event: return its id (no POST), never a second one
+    # (R-AC-8 — exactly one event across retries).
+    def handler(request):
+        return httpx.Response(200, json={"items": [{"id": "event-1"}]})
+
+    result = _sender(handler).send(
+        payload=_payload(), idempotency_key="APT-0001", trace_id=TRACE_ID
+    )
+
+    assert result == "event-1"

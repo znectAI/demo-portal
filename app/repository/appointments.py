@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
-from app.canonical.enums import AppointmentStatus
+from app.canonical.enums import AppointmentStatus, GoogleSyncStatus
 from app.canonical.models import Appointment
 from app.repository import tables
 
@@ -68,6 +68,36 @@ def insert_appointment(conn: Connection, appointment: Appointment) -> None:
         raise AppointmentConflict(
             f"a Booked appointment already occupies {appointment.start_time}"
         ) from exc
+
+
+def mark_google_synced(conn: Connection, reference: str, event_id: str) -> None:
+    """Record a successful Google Calendar send for ``reference`` (UC-001.AC3).
+
+    Sets ``google_event_id`` to the created/existing Google event id and
+    ``google_sync_status`` to ``Synced``. The update runs in the caller's open
+    transaction and only touches the row whose ``reference`` matches.
+    """
+    conn.execute(
+        sa.update(tables.appointments)
+        .where(tables.appointments.c.reference == reference)
+        .values(
+            google_event_id=event_id,
+            google_sync_status=GoogleSyncStatus.SYNCED.value,
+        )
+    )
+
+
+def mark_google_failed(conn: Connection, reference: str) -> None:
+    """Mark the appointment ``Failed`` after the Google event never got created (UC-001.AC8).
+
+    Only ``google_sync_status`` changes; ``google_event_id`` is left as-is (still NULL)
+    because no event ever existed.
+    """
+    conn.execute(
+        sa.update(tables.appointments)
+        .where(tables.appointments.c.reference == reference)
+        .values(google_sync_status=GoogleSyncStatus.FAILED.value)
+    )
 
 
 def count_upcoming_booked(conn: Connection, email: str, now: datetime) -> int:

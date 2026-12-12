@@ -5,7 +5,8 @@ the base, ``TemporaryFailure`` is retryable (P-ADR-004's ``Unavailable`` — a t
 that a later attempt may succeed at), and ``PermanentFailure`` is terminal (P-ADR-004's
 ``Rejected`` — a 4xx or otherwise definitive rejection). A ``Sender`` delivers a payload to a
 partner system under a stable idempotency key and the row's trace id (P-ADR-007/X1) and
-returns ``None`` on success.
+returns the partner reference it created on success (or ``None`` when there is nothing
+to record).
 """
 
 from collections.abc import Mapping
@@ -39,6 +40,6 @@ class Sender(Protocol):
         payload: Mapping[str, Any],
         idempotency_key: str,
         trace_id: str,
-    ) -> None:
-        """Deliver ``payload``; return ``None`` on success, else raise the failure."""
+    ) -> Any:
+        """Deliver ``payload``; return the partner reference (or ``None``), else raise."""
         ...
