@@ -7,12 +7,14 @@ when Postgres answers ``SELECT 1``, else ``503`` problem+json with only
 """
 
 import re
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.repository.jobs import write_heartbeat
 
 HEX32 = re.compile(r"^[0-9a-f]{32}$")
 
@@ -43,6 +45,7 @@ def test_live_never_touches_database():
 
 @pytest.mark.req("NFR-7")
 def test_ready_ok():
+    write_heartbeat(REACHABLE, datetime.now(UTC))
     with _client(REACHABLE) as client:
         response = client.get("/health/ready")
     assert response.status_code == 200

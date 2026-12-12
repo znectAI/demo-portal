@@ -5,6 +5,8 @@ Postgres (and ``False`` on an unreachable URL), and that the health router
 returns the documented 200/503 shapes — no secrets, versions or internals.
 """
 
+from datetime import UTC, datetime
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -12,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.api.health import create_health_router
 from app.config import Settings
 from app.repository import db
+from app.repository.jobs import write_heartbeat
 from app.service.health import is_ready
 
 REACHABLE = "postgresql+psycopg://postgres@localhost:5432/app_test"
@@ -35,13 +38,15 @@ def test_ping_reports_false_on_unreachable_url():
 
 
 @pytest.mark.req("NFR-7")
-def test_is_ready_delegates_to_ping():
+def test_is_ready_requires_ping_and_fresh_heartbeat():
+    write_heartbeat(REACHABLE, datetime.now(UTC))
     assert is_ready(REACHABLE) is True
     assert is_ready(UNREACHABLE) is False
 
 
 @pytest.mark.req("NFR-7")
 def test_health_router_live_and_ready_shapes():
+    write_heartbeat(REACHABLE, datetime.now(UTC))
     with TestClient(_app(REACHABLE)) as client:
         live = client.get("/health/live")
         ready = client.get("/health/ready")
