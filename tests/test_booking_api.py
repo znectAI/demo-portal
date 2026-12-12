@@ -447,10 +447,10 @@ def test_booking_422_rate_limited(applied_migrations):
 
 @pytest.mark.req("UC-001.AC12", "NFR-9", "EX-WEB-11")
 def test_booking_422_captcha_failed(applied_migrations, monkeypatch):
-    settings = Settings(
-        database_url=applied_migrations,
-        turnstile_secret_key=_TURNSTILE_MATERIAL,
-    )
+    # The Turnstile secret is an X5 environment setting; enable it via the environment
+    # so Settings reads it once S-012 adds the field, without a not-yet-built kwarg.
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", _TURNSTILE_MATERIAL)
+    settings = Settings(database_url=applied_migrations)
     client = TestClient(create_app(settings), base_url="https://testserver")
     monkeypatch.setattr(turnstile, "verify_token", lambda **kw: False)
 
@@ -471,10 +471,10 @@ def test_booking_422_captcha_failed(applied_migrations, monkeypatch):
 
 @pytest.mark.req("UC-001.AC12", "NFR-9", "EX-WEB-11")
 def test_booking_422_captcha_missing_token(applied_migrations, monkeypatch):
-    settings = Settings(
-        database_url=applied_migrations,
-        turnstile_secret_key=_TURNSTILE_MATERIAL,
-    )
+    # The Turnstile secret is an X5 environment setting; enable it via the environment
+    # so Settings reads it once S-012 adds the field, without a not-yet-built kwarg.
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", _TURNSTILE_MATERIAL)
+    settings = Settings(database_url=applied_migrations)
     client = TestClient(create_app(settings), base_url="https://testserver")
     calls = []
     monkeypatch.setattr(turnstile, "verify_token", lambda **kw: calls.append(kw) or False)
