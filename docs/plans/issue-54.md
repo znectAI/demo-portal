@@ -9,7 +9,7 @@ Spec impact: none
 
 Build the 5-minute event-status poll (a P7 scheduled job): for every Synced Booked appointment that has
 not ended, read its Google event by the stored `google_event_id`. A gone event — HTTP 200 with
-`status: "cancelled"`, or HTTP 404/410 — marks the appointment `Cancelled`, freeing its slot; a moved
+`status: "cancelled"`, or HTTP 410 — marks the appointment `Cancelled`, freeing its slot; a moved
 event (different `start`/`end`) marks it `Cancelled` and adds the new time to the in-memory busy cache.
 No spec change: UC-006.AC1, `consumers/google-calendar.md` (the P4 event-status flow), the canonical
 model and `persistence.yaml` already describe this.
@@ -21,10 +21,10 @@ model and `persistence.yaml` already describe this.
 - `get_event(*, calendar_id: str, event_id: str, access_token: str,
   client: httpx.Client | None = None) -> EventTime | None` — GET
   `/calendars/{calendar_id}/events/{event_id}`. Returns `EventTime` for a live event; `None` when the
-  event is gone: HTTP 404, HTTP 410, or HTTP 200 whose body has `status: "cancelled"` (a cancelled event
+  event is gone: HTTP 410, or HTTP 200 whose body has `status: "cancelled"` (a cancelled event
   has no required `start`/`end`). A live 200 missing `start.dateTime`/`end.dateTime` raises
-  `PermanentFailure`; other 4xx too; 429/5xx/timeout raise `TemporaryFailure`. `_call` gains a
-  `gone_ok: bool = False` flag: when True, 404/410 return the response instead of raising.
+  `PermanentFailure`; other 4xx (including 404) too; 429/5xx/timeout raise `TemporaryFailure`. `_call` gains a
+  `gone_ok: bool = False` flag: when True, 410 returns the response instead of raising.
 
 `app/repository/appointments.py`
 - `load_synced_booked(conn, now: datetime) -> list[Appointment]` — `status='Booked' AND
@@ -88,8 +88,8 @@ Files: 10 (6 source + 4 test) · Diff lines: ~380
   depends_on: []
   files: [app/integrations/google_calendar.py]
   done_when: get_event returns EventTime on a 200 live event, None on 200 status="cancelled"
-    (no start/end), None on 404/410, TemporaryFailure on 429/5xx/timeout, PermanentFailure on
-    other 4xx and on a live 200 missing start/end — via httpx.MockTransport.
+    (no start/end), None on 410, TemporaryFailure on 429/5xx/timeout, PermanentFailure on
+    other 4xx (including 404) and on a live 200 missing start/end — via httpx.MockTransport.
 - id: S2
   title: Repository read/write helpers
   depends_on: []
@@ -116,7 +116,7 @@ Files: 10 (6 source + 4 test) · Diff lines: ~380
 ## Acceptance criteria
 
 1. **UC-006.AC1** — delete: a Synced Booked appointment whose Google event answers 200
-   `status: "cancelled"` (or 404/410) becomes `Cancelled` within the poll (≤15 min given the 5-min
+   `status: "cancelled"` (or 410) becomes `Cancelled` within the poll (≤15 min given the 5-min
    job) and its slot is offered again. Move: the original appointment becomes `Cancelled` and the
    event's new `[start, end]` goes into the busy cache. Unchanged events alter nothing.
 
@@ -137,7 +137,8 @@ Files: 10 (6 source + 4 test) · Diff lines: ~380
   registered factory and the advisory lock held, `run` returns all-zero; unheld, it drives a scripted
   factory to completion.
 - `tests/test_google_calendar.py::{test_get_event_returns_time, test_get_event_none_on_cancelled_200,
-  test_get_event_none_on_404_and_410, test_get_event_raises_on_transport_and_other_4xx,
+  test_get_event_none_on_410,
+  test_get_event_permanent_failure_on_404, test_get_event_raises_on_transport_and_other_4xx,
   test_get_event_permanent_on_live_missing_times}` (`@pytest.mark.req("P1")`, extend): the
   cancelled-200 case asserts a `status: "cancelled"` body with no `start`/`end` returns `None`.
 - `tests/test_repository_appointments.py::{test_load_synced_booked_filters, test_mark_cancelled_sets_status}`
@@ -148,9 +149,11 @@ Files: 10 (6 source + 4 test) · Diff lines: ~380
 
 ## Risks and assumptions
 
-- **200 `status: "cancelled"` is "deleted", and 404/410 are too.** Per the issue discussion, Google
-  returns a deleted event as 200 with `status: "cancelled"`, not 404; a cancelled body may lack
-  `start`/`end`. All three read as `EventDeleted`.
+- **200 `status: "cancelled"` and 410 are "deleted"; 404 is "could not read".** (Changed at PR review by the
+  owner.) A 404 can also mean the event is not in the calendar being asked, for example after the owner
+  reconnects a different Google account, and treating it as deleted would cancel every upcoming appointment.
+  It counts as an error and the appointment stays `Booked`. Accepted tradeoff: an event Google has permanently
+  purged also answers 404, so its appointment stays `Booked` and logs an error on each run.
 - **Moved = start or end differs, exact-instant equality.** Both sides are UTC-aware (the integration
   normalises via `_parse_instant`; appointments are stored UTC, R-SRC-6), so `==` compares instants. A
   change to either bound (including a duration-only change) counts as a move.
