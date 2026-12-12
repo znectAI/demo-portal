@@ -9,25 +9,27 @@ surface: it turns a chosen slot's ``start``/``end`` (RFC 3339 UTC instants, ``Z`
 ``+00:00``) plus the business time zone into ``to_booking_form_view`` (EX-WEB-7), rejecting
 a missing/invalid slot with ``422`` problem+json.
 
-``POST /ui/api/bookings`` is the P2 confirm command: it parses the form (``captchaToken``
-accepted and ignored — S-012 adds the real check), re-checks the slot is still free under
-the AC9 Google free/busy re-check with the cached-interval fallback, runs the booking
-command, maps its outcomes to the EX-WEB-2/8/9/6 views, and dispatches the confirmation
-email row immediately via the outbox's ``send_now`` (AC14). Only the api layer imports
-FastAPI (P-ADR-006 rule 4).
+``POST /ui/api/bookings`` is the P2 confirm command: it rate-limits booking attempts per IP
+and verifies the Turnstile ``captchaToken`` before the command is built (S-012), re-checks the
+slot is still free under the AC9 Google free/busy re-check with the cached-interval fallback,
+runs the booking command, maps its outcomes to the EX-WEB-2/6/8/9/10/11 views, and dispatches
+the confirmation email row immediately via the outbox's ``send_now`` (AC14). Only the api
+layer imports FastAPI (P-ADR-006 rule 4).
 """
 
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.api.rate_limit import booking_rate_limiter
 from app.canonical.enums import ReminderChoice
 from app.config import Settings
 from app.integrations import google_calendar as gcal
+from app.integrations import turnstile
 from app.jobs.outbox import send_now
 from app.mapping.web_ui import (
     to_booking_confirmation_view,
@@ -73,7 +75,7 @@ def _parse_utc_instant(value: str | None) -> datetime:
 
 
 class BookingRequest(BaseModel):
-    """The P3 booking form body; ``captchaToken`` is accepted and ignored (S-012 verifies)."""
+    """The P3 booking form body; ``captchaToken`` carries the Turnstile response (S-012)."""
 
     name: str
     email: str
@@ -156,11 +158,35 @@ def create_web_bff_router(settings: Settings) -> APIRouter:
         return to_booking_form_view(slot=slot, timezone=business.business_timezone)
 
     @router.post("/bookings")
-    def create_booking(payload: BookingRequest) -> JSONResponse:
-        """Confirm a booking (P2): re-check free/busy, run the command, dispatch email."""
+    def create_booking(payload: BookingRequest, request: Request) -> JSONResponse:
+        """Confirm a booking (P2): rate-limit and CAPTCHA checks, command, dispatch email."""
         now = datetime.now(UTC)
         business = slot_list.get_settings(settings.database_url)
         phone = business.business_phone
+
+        # S-012 AC12 (EX-WEB-10): at most 10 booking attempts per IP per hour, before
+        # the command is built or Google is queried (NFR-9).
+        ip = request.client.host if request.client is not None else "unknown"
+        if not booking_rate_limiter.attempt(ip, now):
+            return JSONResponse(
+                status_code=422,
+                content=to_booking_error_view(
+                    error="rate_limited", business_phone=phone, trace_id=current_trace_id()
+                ),
+            )
+
+        # S-012 AC12 (EX-WEB-11): verify the Turnstile token before mapping the command.
+        # An empty secret (local dev / CI) skips verification entirely.
+        secret = settings.turnstile_secret_key.get_secret_value()
+        if secret:
+            token = payload.captchaToken
+            if not token or not turnstile.verify_token(token=token, secret=secret):
+                return JSONResponse(
+                    status_code=422,
+                    content=to_booking_error_view(
+                        error="captcha_failed", business_phone=phone, trace_id=current_trace_id()
+                    ),
+                )
 
         try:
             start = _parse_utc_instant(payload.slot)
@@ -181,7 +207,7 @@ def create_web_bff_router(settings: Settings) -> APIRouter:
         )
 
         # The confirm re-check: the cached busy data, or a fresh Google free/busy read
-        # when connected (AC9). ``captchaToken`` is accepted and ignored (S-012).
+        # when connected (AC9).
         busy = _rechecked_busy(
             settings,
             start,
