@@ -2,7 +2,7 @@ Status: ready
 
 Use case: UC-007
 Criteria: UC-007.AC2, UC-007.AC3, UC-007.AC4, UC-007.AC5
-Pattern: X4 (subject requests; UC-007 also names P1/P2)
+Pattern: P1, P2, X4
 Spec impact: none
 
 ## Summary
@@ -78,6 +78,14 @@ API (owner-only via `require_role("owner")`, added to `app/api/privacy.py`, regi
   Calendar first, then delete."}` when blocked; `401`; `403` missing/wrong `X-CSRF-Token`;
   `422` missing email.
 
+CSV serialisation lives in the api (stdlib `csv`), not the mapping: the exporter runs
+`to_privacy_export` (unchanged EX-WEB-19) and writes its `header` + `rows` to the response.
+Before writing, every data cell is passed through a module helper
+`_neutralise_csv_cell(value: str) -> str` that prefixes a single `'` when the first
+character is one of `=`, `+`, `-`, `@`, `\t`, `\r`, **except** a `+`-led cell that is a
+plain phone number (matches `\+\d[\d\s().-]*`, e.g. `+1 (555) 123-4567`). Empty/`None`
+cells and the fixed `header` row are never prefixed; the EX-WEB-19 dict is untouched.
+
 Web: `web/src/lib/privacy.ts` exposes `searchPrivacy`, `exportPrivacy` (fetch CSV → object-URL
 download) and `deletePrivacy`; `web/src/screens/PrivacyRequests.tsx` renders the O3 search
 form, the appointment rows, the no-match text `"No appointments found for that email."`, the
@@ -90,7 +98,7 @@ the placeholder for `<PrivacyRequests />`.
 - `app/repository/email_log.py` — add `delete_by_recipient`.
 - `app/service/privacy.py` — new search/export/delete + audit.
 - `app/mapping/web_ui.py` — `to_privacy_search_view`, `to_privacy_export`, `to_privacy_delete_result_view`.
-- `app/api/privacy.py` — `create_privacy_requests_router` (extends the existing notice module).
+- `app/api/privacy.py` — `create_privacy_requests_router` (extends the existing notice module) plus the CSV writer and `_neutralise_csv_cell` formula guard.
 - `app/main.py` — register the owner router.
 - `web/src/lib/privacy.ts` — new BFF helpers.
 - `web/src/screens/PrivacyRequests.tsx` — new O3 screen.
@@ -129,7 +137,8 @@ Diff lines: ~480 (tests included)
   depends_on: [S2, S3]
   files: [app/api/privacy.py, app/main.py]
   done_when: HTTP tests pass — 401 without a session, 403 without CSRF on delete, search view
-    shape, CSV content-type/filename/rows, delete result and the 422 blocked message.
+    shape, CSV content-type/filename/rows (with `=`/`+`/`-`/`@`/tab/CR-led cells prefixed and
+    phone numbers left alone), delete result and the 422 blocked message.
 - id: S5
   title: O3 screen
   depends_on: [S4]
@@ -142,7 +151,9 @@ Diff lines: ~480 (tests included)
 1. **UC-007.AC2** Search is case-insensitive, lists only that email's appointments (past,
    upcoming, cancelled) with date/time, status, name, phone, note; no match reports no results.
 2. **UC-007.AC3** Download returns a CSV of every stored field (reference, date_time, status,
-   name, email, phone, note, reminder, created).
+   name, email, phone, note, reminder, created), with any cell that starts `=`, `+`, `-`, `@`,
+   tab or CR neutralised by a `'` prefix — except plain phone numbers — so a name or note
+   cannot inject a spreadsheet formula.
 3. **UC-007.AC4** Delete anonymises every appointment's name/email/phone/note as S-021 and
    deletes the email-log rows, and a re-search finds nothing; an upcoming Booked appointment
    refuses with the cancel-in-Google message and changes nothing.
@@ -157,7 +168,10 @@ Diff lines: ~480 (tests included)
   0`. `PrivacyRequests.test.tsx` `[UC-007.AC2]` renders the rows and the no-match message.
 - **AC3** `tests/test_privacy_requests.py` `@pytest.mark.req("UC-007.AC3")`: `GET
   /ui/api/privacy/export` returns `text/csv`, filename `customer-data.csv`, header + the three
-  rows with every stored field, local date_times and the mapped reminder label.
+  rows with every stored field, local date_times and the mapped reminder label. A second test
+  seeds a formula in the name (`=1+1` or `=HYPERLINK(...)`) and the note (e.g. `-cmd|...`),
+  plus a `+1 (555) 123-4567` phone, and asserts the name/note cells arrive prefixed with `'`
+  and the phone is unchanged.
 - **AC4** `tests/test_privacy_requests.py` `@pytest.mark.req("UC-007.AC4")`: (a) email with no
   upcoming → delete 200, DB shows name/email `[removed]`, phone/note NULL, email_log gone,
   re-search `count: 0`; (b) email with an upcoming Booked row → delete 422 with the message and
@@ -177,7 +191,9 @@ Diff lines: ~480 (tests included)
   the backend returns `count: 0` and the UI renders the text; the AC2 backend test asserts the
   empty shape.
 - CSV serialisation happens in the api (stdlib `csv`), not the mapping, because EX-WEB-19's
-  output is the fixed header/rows dict the generic runner checks.
+  output is the fixed header/rows dict the generic runner checks; the formula guard lives
+  beside the writer for the same reason, so the EX-WEB-19 example (whose `+`-led phone is a
+  plain number) reports byte-for-byte while the API's emitted CSV is neutralised.
 - The audit `detail` is the appointment count as a string (X2 "counts for bulk actions"); the
   owner's email is distinct from the customer's, so the audit never contains the customer email.
 
