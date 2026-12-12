@@ -306,13 +306,15 @@ class GoogleCalendarEventSender:
         payload: Mapping[str, Any],
         idempotency_key: str,
         trace_id: str,
-    ) -> None:
+    ) -> str:
         """Deliver ``payload`` (``{"calendar_id", "event"}``); see module docstring.
 
         ``idempotency_key`` is the appointment reference (== ``portalRef``) and is the
         only de-duplication Google offers (no ``Idempotency-Key`` header): list first,
-        create only when nothing carries it (R-AC-8). ``trace_id`` is accepted for the
-        sender contract; Google takes no correlation header, so nothing is sent (CR-2).
+        create only when nothing carries it (R-AC-8). Returns the Google event id —
+        the matched item's on a previous attempt, else the created event's (R-AC-3).
+        ``trace_id`` is accepted for the sender contract; Google takes no correlation
+        header, so nothing is sent (CR-2).
         """
         calendar_id = payload.get("calendar_id")
         if not calendar_id:
@@ -333,10 +335,11 @@ class GoogleCalendarEventSender:
             headers=headers,
             params={"privateExtendedProperty": f"portalRef={idempotency_key}"},
         )
-        if listed.json().get("items"):
-            return None  # already created on a prior attempt (R-AC-8)
+        items = listed.json().get("items")
+        if items:
+            return items[0]["id"]  # already created on a prior attempt (R-AC-8)
 
-        _call(
+        created = _call(
             self._client,
             "POST",
             events_url,
@@ -344,4 +347,4 @@ class GoogleCalendarEventSender:
             headers=headers,
             json=event,
         )
-        return None
+        return created.json()["id"]
