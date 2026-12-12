@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -6,7 +6,7 @@ import Typography from "@mui/material/Typography";
 
 import { ErrorView } from "../components/ErrorView";
 import { BffError, bffGet } from "../lib/bff";
-import { setSlot } from "../lib/booking";
+import { setSlot, takeSlotTakenNotice } from "../lib/booking";
 
 /** A single offerable slot's UTC bounds, carried from P1 to P2 (EX-WEB-1 `slots[i]`). */
 interface SlotBounds {
@@ -22,6 +22,7 @@ interface SlotListView {
 
 const LOADING_MESSAGE = "Finding free times…";
 const UNEXPECTED_MESSAGE = "Something went wrong. Please try again.";
+const SLOT_TAKEN_MESSAGE = "This time was just booked, please pick another.";
 const TITLE = "Book an appointment";
 
 type ScreenState =
@@ -77,6 +78,14 @@ export function SlotList(): JSX.Element {
   const navigate = useNavigate();
   const [state, setState] = useState<ScreenState>({ kind: "loading" });
 
+  // Consume the EX-WEB-8 "slot just taken" notice exactly once, on first mount.
+  // A ref guards the impure `takeSlotTakenNotice()`, which clears the flag, from a
+  // StrictMode double-render running it twice (and dropping the notice).
+  const slotTakenRef = useRef<boolean | null>(null);
+  if (slotTakenRef.current === null) {
+    slotTakenRef.current = takeSlotTakenNotice();
+  }
+
   function handleSelectSlot(slot: SlotBounds): void {
     setSlot(slot);
     navigate("/book/details");
@@ -107,6 +116,12 @@ export function SlotList(): JSX.Element {
       <Typography component="h1" variant="h4">
         {TITLE}
       </Typography>
+
+      {slotTakenRef.current ? (
+        <Box role="alert">
+          <Typography component="p">{SLOT_TAKEN_MESSAGE}</Typography>
+        </Box>
+      ) : null}
 
       {state.kind === "loading" ? (
         <Typography component="p">{LOADING_MESSAGE}</Typography>
