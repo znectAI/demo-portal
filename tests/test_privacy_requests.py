@@ -176,26 +176,43 @@ def test_ac2_search_is_case_insensitive_and_lists_only_that_email(applied_migrat
     upcoming = now + timedelta(days=1)
 
     _insert_appointment(
-        applied_migrations, "APT-0001", cancelled, status="Cancelled", name="Cancelled Customer",
-        phone="111", note="cancelled note",
+        applied_migrations,
+        "APT-0001",
+        cancelled,
+        status="Cancelled",
+        name="Cancelled Customer",
+        phone="111",
+        note="cancelled note",
     )
     _insert_appointment(
-        applied_migrations, "APT-0002", past, name="Past Customer", phone="222", note="past note",
+        applied_migrations,
+        "APT-0002",
+        past,
+        name="Past Customer",
+        phone="222",
+        note="past note",
     )
     _insert_appointment(
-        applied_migrations, "APT-0003", upcoming, name="Upcoming Customer", phone="333",
+        applied_migrations,
+        "APT-0003",
+        upcoming,
+        name="Upcoming Customer",
+        phone="333",
         note="upcoming note",
     )
     _insert_appointment(
-        applied_migrations, "APT-0004", now + timedelta(days=2), email=OTHER,
-        name="Other Customer", phone="444", note="other note",
+        applied_migrations,
+        "APT-0004",
+        now + timedelta(days=2),
+        email=OTHER,
+        name="Other Customer",
+        phone="444",
+        note="other note",
     )
 
     with _client(applied_migrations) as client:
         _login(client, applied_migrations)
-        response = client.get(
-            "/ui/api/privacy/search", params={"email": "Customer@Example.com"}
-        )
+        response = client.get("/ui/api/privacy/search", params={"email": "Customer@Example.com"})
 
     assert response.status_code == 200
     body = response.json()
@@ -314,12 +331,39 @@ def test_ac3_export_returns_csv_of_every_stored_field(applied_migrations):
         "created",
     ]
     assert rows[1:] == [
-        ["APT-0001", "2026-11-04 16:00", "Cancelled", "A. Customer", CUSTOMER, "", "Back pain",
-         "No reminder", "2026-10-01 09:00"],
-        ["APT-0002", "2026-12-01 14:00", "Booked", "B. Customer", CUSTOMER, "01234 567890", "",
-         "15 minutes before", "2026-11-27 15:12"],
-        ["APT-0003", "2026-12-10 09:30", "Booked", "C. Customer", CUSTOMER, "07700 900123",
-         "Follow-up", "1 hour before", "2026-12-01 08:00"],
+        [
+            "APT-0001",
+            "2026-11-04 16:00",
+            "Cancelled",
+            "A. Customer",
+            CUSTOMER,
+            "",
+            "Back pain",
+            "No reminder",
+            "2026-10-01 09:00",
+        ],
+        [
+            "APT-0002",
+            "2026-12-01 14:00",
+            "Booked",
+            "B. Customer",
+            CUSTOMER,
+            "01234 567890",
+            "",
+            "15 minutes before",
+            "2026-11-27 15:12",
+        ],
+        [
+            "APT-0003",
+            "2026-12-10 09:30",
+            "Booked",
+            "C. Customer",
+            CUSTOMER,
+            "07700 900123",
+            "Follow-up",
+            "1 hour before",
+            "2026-12-01 08:00",
+        ],
     ]
 
 
@@ -328,11 +372,20 @@ def test_ac3_export_neutralises_formula_cells_but_not_plain_phone(applied_migrat
     _seed_settings(applied_migrations)
     start = datetime(2026, 11, 1, 14, 0, tzinfo=UTC)
     _insert_appointment(
-        applied_migrations, "APT-0001", start, name="=1+1", phone="+1 (555) 123-4567", note=None,
+        applied_migrations,
+        "APT-0001",
+        start,
+        name="=1+1",
+        phone="+1 (555) 123-4567",
+        note=None,
     )
     _insert_appointment(
-        applied_migrations, "APT-0002", start + timedelta(days=1), name="A. Customer",
-        phone=None, note="-cmd|/C calc",
+        applied_migrations,
+        "APT-0002",
+        start + timedelta(days=1),
+        name="A. Customer",
+        phone=None,
+        note="-cmd|/C calc",
     )
 
     with _client(applied_migrations) as client:
@@ -355,11 +408,18 @@ def test_ac4_delete_anonymises_deletes_email_log_and_research_finds_nothing(appl
     _seed_settings(applied_migrations)
     now = datetime.now(UTC)
     _insert_appointment(
-        applied_migrations, "APT-0001", now - timedelta(days=2), name="Old Name",
-        phone="07123456789", note="old note",
+        applied_migrations,
+        "APT-0001",
+        now - timedelta(days=2),
+        name="Old Name",
+        phone="07123456789",
+        note="old note",
     )
     _insert_appointment(
-        applied_migrations, "APT-0002", now - timedelta(days=1), status="Cancelled",
+        applied_migrations,
+        "APT-0002",
+        now - timedelta(days=1),
+        status="Cancelled",
     )
     _insert_email_log(applied_migrations, CUSTOMER)
     _insert_email_log(applied_migrations, "Customer@Example.com")
@@ -398,16 +458,22 @@ def test_ac4_delete_anonymises_deletes_email_log_and_research_finds_nothing(appl
         assert row["customer_phone"] is None
         assert row["note"] is None
     with sa.create_engine(applied_migrations).connect() as conn:
-        assert conn.execute(
-            sa.select(sa.func.count())
-            .select_from(tables.email_log)
-            .where(tables.email_log.c.recipient.ilike(CUSTOMER))
-        ).scalar_one() == 0
-        assert conn.execute(
-            sa.select(sa.func.count())
-            .select_from(tables.email_log)
-            .where(tables.email_log.c.recipient == OTHER)
-        ).scalar_one() == 1
+        assert (
+            conn.execute(
+                sa.select(sa.func.count())
+                .select_from(tables.email_log)
+                .where(tables.email_log.c.recipient.ilike(CUSTOMER))
+            ).scalar_one()
+            == 0
+        )
+        assert (
+            conn.execute(
+                sa.select(sa.func.count())
+                .select_from(tables.email_log)
+                .where(tables.email_log.c.recipient == OTHER)
+            ).scalar_one()
+            == 1
+        )
 
 
 @pytest.mark.req("UC-007.AC4")
@@ -416,8 +482,12 @@ def test_ac4_delete_refused_during_upcoming_booked_and_nothing_changes(applied_m
     now = datetime.now(UTC)
     _insert_appointment(applied_migrations, "APT-0001", now - timedelta(days=1), name="Past Name")
     _insert_appointment(
-        applied_migrations, "APT-0002", now + timedelta(days=1), name="Upcoming Name",
-        phone="07123456789", note="upcoming",
+        applied_migrations,
+        "APT-0002",
+        now + timedelta(days=1),
+        name="Upcoming Name",
+        phone="07123456789",
+        note="upcoming",
     )
     _insert_email_log(applied_migrations, CUSTOMER)
 

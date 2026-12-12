@@ -174,9 +174,8 @@ def test_delete_by_recipient_is_case_insensitive_and_returns_count(applied_migra
             deleted = delete_by_recipient(conn, "CUSTOMER@EXAMPLE.COM")
 
     assert deleted == 3
-    remaining = (
-        sa.select(tables.email_log.c.id)
-        .where(tables.email_log.c.recipient.ilike("customer@example.com"))
+    remaining = sa.select(tables.email_log.c.id).where(
+        tables.email_log.c.recipient.ilike("customer@example.com")
     )
     with sa.create_engine(applied_migrations).connect() as conn:
         ids = [row.id for row in conn.execute(remaining)]
@@ -189,9 +188,7 @@ def test_delete_by_recipient_is_case_insensitive_and_returns_count(applied_migra
     assert other_id in {
         row.id
         for row in (
-            sa.create_engine(applied_migrations)
-            .connect()
-            .execute(sa.select(tables.email_log.c.id))
+            sa.create_engine(applied_migrations).connect().execute(sa.select(tables.email_log.c.id))
         )
     }
 

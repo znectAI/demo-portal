@@ -128,9 +128,7 @@ def _load_appointment(url: str, reference: str) -> dict:
 def test_search_lists_only_that_email_and_flags_upcoming(applied_migrations):
     _insert_appointment(applied_migrations, "APT-0001", NOW - timedelta(days=1))
     _insert_appointment(applied_migrations, "APT-0002", NOW + timedelta(days=1))
-    _insert_appointment(
-        applied_migrations, "APT-0003", NOW + timedelta(days=2), status="Cancelled"
-    )
+    _insert_appointment(applied_migrations, "APT-0003", NOW + timedelta(days=2), status="Cancelled")
     _insert_appointment(
         applied_migrations, "APT-0004", NOW + timedelta(days=3), email="other@example.com"
     )
@@ -177,9 +175,7 @@ def test_search_audits_privacy_search_with_the_count(applied_migrations):
 def test_export_lists_only_that_email_any_status(applied_migrations):
     _insert_appointment(applied_migrations, "APT-0001", NOW - timedelta(days=1))
     _insert_appointment(applied_migrations, "APT-0002", NOW + timedelta(days=1))
-    _insert_appointment(
-        applied_migrations, "APT-0003", NOW + timedelta(days=2), status="Cancelled"
-    )
+    _insert_appointment(applied_migrations, "APT-0003", NOW + timedelta(days=2), status="Cancelled")
     _insert_appointment(
         applied_migrations, "APT-0004", NOW + timedelta(days=3), email="other@example.com"
     )
@@ -221,9 +217,7 @@ def test_delete_anonymises_deletes_email_log_and_audits(applied_migrations):
         phone="07123456789",
         note="old note",
     )
-    _insert_appointment(
-        applied_migrations, "APT-0002", NOW - timedelta(days=2), status="Cancelled"
-    )
+    _insert_appointment(applied_migrations, "APT-0002", NOW - timedelta(days=2), status="Cancelled")
     _insert_appointment(
         applied_migrations,
         "APT-0003",
@@ -251,11 +245,14 @@ def test_delete_anonymises_deletes_email_log_and_audits(applied_migrations):
     assert other["customer_email"] == "other@example.com"
 
     with sa.create_engine(applied_migrations).connect() as conn:
-        assert conn.execute(
-            sa.select(sa.func.count())
-            .select_from(tables.email_log)
-            .where(tables.email_log.c.recipient.ilike(EMAIL))
-        ).scalar_one() == 0
+        assert (
+            conn.execute(
+                sa.select(sa.func.count())
+                .select_from(tables.email_log)
+                .where(tables.email_log.c.recipient.ilike(EMAIL))
+            ).scalar_one()
+            == 0
+        )
         assert (
             conn.execute(
                 sa.select(sa.func.count())
@@ -273,9 +270,7 @@ def test_delete_anonymises_deletes_email_log_and_audits(applied_migrations):
 
 @pytest.mark.req("UC-007.AC4")
 def test_delete_blocked_by_upcoming_booked_writes_nothing(applied_migrations):
-    _insert_appointment(
-        applied_migrations, "APT-0001", NOW - timedelta(days=1), name="Past Name"
-    )
+    _insert_appointment(applied_migrations, "APT-0001", NOW - timedelta(days=1), name="Past Name")
     _insert_appointment(
         applied_migrations, "APT-0002", NOW + timedelta(days=1), name="Upcoming Name"
     )
