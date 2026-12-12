@@ -36,10 +36,6 @@ interface BookingFormView {
 const TITLE = "Check and confirm";
 const LOADING_MESSAGE = "Loading your details…";
 const UNEXPECTED_MESSAGE = "Something went wrong. Please try again.";
-// EX-WEB-9: the email-limit message when a 422 carries no ``fieldErrors`` and no
-// ``error.kind``. A confirmed ``kind: "limitReached"`` renders the backend message
-// instead, which carries the business phone.
-const LIMIT_MESSAGE = "You already have 2 upcoming appointments. Please call us to book another.";
 const SUBMITTING_LABEL = "Booking…";
 
 type ScreenState =
@@ -174,7 +170,7 @@ export function Review(): JSX.Element {
           } else if (Object.keys(error.fieldErrors).length > 0) {
             setSubmitError({ kind: "fields", fieldErrors: error.fieldErrors });
           } else {
-            setSubmitError({ kind: "limit", reference: error.reference, message: LIMIT_MESSAGE });
+            setSubmitError({ kind: "unexpected", reference: error.reference });
           }
         } else {
           setSubmitError({ kind: "unexpected", reference: error.reference });
