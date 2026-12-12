@@ -10,6 +10,7 @@ because ``now`` is injected by the caller.
 from datetime import UTC, datetime, timedelta
 
 import pytest
+
 from app.api.rate_limit import (
     BOOKING_RATE_LIMIT,
     BOOKING_RATE_WINDOW,

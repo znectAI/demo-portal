@@ -15,10 +15,10 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 import sqlalchemy as sa
-from app.api.rate_limit import booking_rate_limiter
 from fastapi.testclient import TestClient
 
 import app.integrations.google_calendar as gcal
+from app.api.rate_limit import booking_rate_limiter
 from app.config import Settings
 from app.integrations import senders, turnstile
 from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
