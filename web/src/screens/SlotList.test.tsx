@@ -13,7 +13,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { bffGet } from "../lib/bff";
-import { setSlot } from "../lib/booking";
+import { setSlot, takeSlotTakenNotice } from "../lib/booking";
 import { SlotList } from "./SlotList";
 
 vi.mock("../lib/bff", async (importOriginal) => {
@@ -23,11 +23,12 @@ vi.mock("../lib/bff", async (importOriginal) => {
 
 vi.mock("../lib/booking", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/booking")>();
-  return { ...actual, setSlot: vi.fn() };
+  return { ...actual, setSlot: vi.fn(), takeSlotTakenNotice: vi.fn() };
 });
 
 const bffGetMock = vi.mocked(bffGet);
 const setSlotMock = vi.mocked(setSlot);
+const takeSlotTakenNoticeMock = vi.mocked(takeSlotTakenNotice);
 
 /** The `/ui/api/slots` view model the screen reads through `bffGet`. */
 interface SlotListResponse {
@@ -44,6 +45,8 @@ const PHONE = "01234 567890";
 beforeEach(() => {
   bffGetMock.mockReset();
   setSlotMock.mockReset();
+  takeSlotTakenNoticeMock.mockReset();
+  takeSlotTakenNoticeMock.mockReturnValue(false);
 });
 
 function renderSlots(): void {
@@ -136,5 +139,44 @@ describe("SlotList", () => {
       end: "2026-11-30T09:30:00Z",
     });
     expect(await screen.findByText("Your details")).toBeInTheDocument();
+  });
+
+  it("[UC-001.AC5][EX-WEB-8] shows the slot-taken banner and still refreshes the slot list", async () => {
+    takeSlotTakenNoticeMock.mockReturnValue(true);
+    bffGetMock.mockResolvedValue({
+      days: [
+        {
+          date: "Wednesday 2 December",
+          times: ["10:00"],
+          slots: [{ start: "2026-12-02T09:00:00Z", end: "2026-12-02T09:30:00Z" }],
+        },
+      ],
+    } satisfies SlotListResponse);
+
+    renderSlots();
+
+    // EX-WEB-8 rendering a banner above the list.
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("This time was just booked, please pick another.");
+    // The list is still re-fetched on mount, so the taken 11:00 slot is omitted.
+    expect(bffGetMock).toHaveBeenCalledWith("/slots");
+    expect(await screen.findByText("Wednesday 2 December")).toBeInTheDocument();
+  });
+
+  it("[UC-001.AC5] shows no banner when the slot-taken notice has not been set", async () => {
+    bffGetMock.mockResolvedValue({
+      days: [
+        {
+          date: "Wednesday 2 December",
+          times: ["10:00"],
+          slots: [{ start: "2026-12-02T09:00:00Z", end: "2026-12-02T09:30:00Z" }],
+        },
+      ],
+    } satisfies SlotListResponse);
+
+    renderSlots();
+
+    expect(await screen.findByText("Wednesday 2 December")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
