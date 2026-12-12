@@ -8,7 +8,7 @@ returns ``None``.
 """
 
 import inspect
-from typing import Protocol
+from typing import Any, Protocol
 
 import pytest
 
@@ -56,5 +56,7 @@ def test_sender_protocol_shape():
     assert params[0].name == "self"
     assert [param.name for param in params[1:]] == ["payload", "idempotency_key", "trace_id"]
     assert all(param.kind == inspect.Parameter.KEYWORD_ONLY for param in params[1:])
-    # ``-> None`` (with and without ``from __future__ import annotations``).
-    assert signature.return_annotation in (None, "None")
+    # ``-> Any`` (widened from ``-> None`` by S-011 so a sender can hand the sync
+    # handler the partner reference it created); the annotation may be the bare type or
+    # its string form under ``from __future__ import annotations``.
+    assert signature.return_annotation in (Any, "Any")
