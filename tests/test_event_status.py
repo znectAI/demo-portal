@@ -162,11 +162,12 @@ def test_moved_event_cancels_and_busies_new_time(applied_migrations):
 
 @pytest.mark.req("UC-006.AC1")
 def test_ended_appointment_is_not_polled(applied_migrations):
-    # end_time <= now: a past appointment is never re-read.
+    # end_time <= now: a past appointment is never re-read. The range must stay valid
+    # (start < end) or the INV-1 exclusion constraint's tstzrange rejects the seed row.
     _seed_synced(
         applied_migrations,
         "APT-0001",
-        BOOKED_START - timedelta(hours=2),
+        NOW - timedelta(hours=1),
         "event-1",
         end_time=NOW,
     )
