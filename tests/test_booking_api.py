@@ -15,11 +15,12 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 import sqlalchemy as sa
+from app.api.rate_limit import booking_rate_limiter
 from fastapi.testclient import TestClient
 
 import app.integrations.google_calendar as gcal
 from app.config import Settings
-from app.integrations import senders
+from app.integrations import senders, turnstile
 from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
 from app.integrations.google_calendar import BusyInterval
 from app.jobs import outbox as jobs
@@ -36,6 +37,7 @@ _AUTH_MATERIAL = "auth-material-value"
 _REFRESH = "refresh-token-value"
 _BEARER = "access-token-value"
 _CAPTCHA = "a-captcha-placeholder"
+_TURNSTILE_MATERIAL = "turnstile-verify-material"  # stands in for the Turnstile secret
 
 _DEFAULT_SETTINGS = {
     "business_timezone": "America/New_York",
@@ -49,6 +51,7 @@ _DEFAULT_SETTINGS = {
 @pytest.fixture(autouse=True)
 def _clean(applied_migrations):
     busy_cache.clear()
+    booking_rate_limiter.clear()
     with sa.create_engine(applied_migrations).connect() as conn:
         with conn.begin():
             conn.execute(sa.delete(tables.outbox))
@@ -59,6 +62,7 @@ def _clean(applied_migrations):
             conn.execute(sa.insert(tables.settings).values(**_DEFAULT_SETTINGS))
     yield
     busy_cache.clear()
+    booking_rate_limiter.clear()
 
 
 def _make_client(url: str) -> tuple[TestClient, Settings]:
@@ -401,3 +405,99 @@ def test_booked_slot_drops_from_slot_list(applied_migrations):
         after = client.get("/ui/api/slots").json()
         offered_after = {day_slot["start"] for day in after["days"] for day_slot in day["slots"]}
         assert slot_iso not in offered_after  # dropped once Booked
+
+
+# --------------------------------------------------------------------------- S-012 (AC12)
+
+
+@pytest.mark.req("UC-001.AC12", "NFR-9", "EX-WEB-10")
+def test_booking_422_rate_limited(applied_migrations):
+    # Every TestClient request shares the ``testclient`` peer IP, so the ten posts below
+    # fill the per-IP window and the 11th — whatever it carries — is refused as rateLimited.
+    client, _ = _make_client(applied_migrations)
+    base = _slot_start()
+
+    with client:
+        for index in range(10):
+            response = client.post(
+                "/ui/api/bookings",
+                json=_payload(
+                    slot=base + timedelta(hours=index),
+                    email=f"customer{index}@example.com",
+                ),
+            )
+            assert response.status_code == 201
+
+        response = client.post(
+            "/ui/api/bookings",
+            json=_payload(slot=base + timedelta(hours=20), email="customer9@example.com"),
+        )
+
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert re.fullmatch(r"[0-9a-f]{8}", error["reference"])
+    assert error["kind"] == "rateLimited"
+    assert error["message"] == "Too many attempts. Please try again later or call 01234 567890."
+    assert error["returnTo"] is None
+    assert error["keepDetails"] is True
+
+    # The refused 11th attempt wrote nothing: only the ten allowed bookings exist.
+    assert len(_appointment_rows(applied_migrations)) == 10
+
+
+@pytest.mark.req("UC-001.AC12", "NFR-9", "EX-WEB-11")
+def test_booking_422_captcha_failed(applied_migrations, monkeypatch):
+    settings = Settings(
+        database_url=applied_migrations,
+        turnstile_secret_key=_TURNSTILE_MATERIAL,
+    )
+    client = TestClient(create_app(settings), base_url="https://testserver")
+    monkeypatch.setattr(turnstile, "verify_token", lambda **kw: False)
+
+    with client:
+        response = client.post("/ui/api/bookings", json=_payload(captchaToken=_CAPTCHA))
+
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert re.fullmatch(r"[0-9a-f]{8}", error["reference"])
+    assert error["kind"] == "captchaFailed"
+    assert error["message"] == (
+        "We couldn't check that you're not a robot. Please try again or call 01234 567890."
+    )
+    assert error["returnTo"] is None
+    assert error["keepDetails"] is True
+    assert _appointment_rows(applied_migrations) == []
+
+
+@pytest.mark.req("UC-001.AC12", "NFR-9", "EX-WEB-11")
+def test_booking_422_captcha_missing_token(applied_migrations, monkeypatch):
+    settings = Settings(
+        database_url=applied_migrations,
+        turnstile_secret_key=_TURNSTILE_MATERIAL,
+    )
+    client = TestClient(create_app(settings), base_url="https://testserver")
+    calls = []
+    monkeypatch.setattr(turnstile, "verify_token", lambda **kw: calls.append(kw) or False)
+
+    with client:
+        response = client.post("/ui/api/bookings", json=_payload(captchaToken=None))
+
+    assert response.status_code == 422
+    assert response.json()["error"]["kind"] == "captchaFailed"
+    # A missing token is refused without ever hitting the provider.
+    assert calls == []
+    assert _appointment_rows(applied_migrations) == []
+
+
+@pytest.mark.req("NFR-9")
+def test_booking_skips_captcha_when_secret_unset(applied_migrations, monkeypatch):
+    client, _ = _make_client(applied_migrations)
+    calls = []
+    monkeypatch.setattr(turnstile, "verify_token", lambda **kw: calls.append(kw) or False)
+
+    with client:
+        response = client.post("/ui/api/bookings", json=_payload(captchaToken=_CAPTCHA))
+
+    # An empty Turnstile secret skips verification entirely, token or not (local dev / CI).
+    assert response.status_code == 201
+    assert calls == []
