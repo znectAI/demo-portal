@@ -22,8 +22,7 @@ from app.api.owner_settings import create_owner_settings_router
 from app.api.privacy import create_privacy_router
 from app.api.web_bff import create_web_bff_router
 from app.config import Settings
-from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
-from app.jobs.outbox import register_sender
+from app.jobs.wiring import register_senders
 from app.observability import current_trace_id, new_trace
 
 logger = logging.getLogger("app.api")
@@ -100,14 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_email_webhook_router(resolved))
 
     # S-005: the email channel's outbox sender (P3), under the provider API key/base URL.
-    register_sender(
-        EMAIL_CHANNEL,
-        EmailServiceSender(
-            api_key=resolved.email_api_key.get_secret_value(),
-            base_url=resolved.email_api_base_url,
-            database_url=resolved.database_url,
-        ),
-    )
+    register_senders(resolved)
 
     @app.middleware("http")
     async def trace_middleware(request: Request, call_next):

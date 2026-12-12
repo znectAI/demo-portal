@@ -14,9 +14,10 @@ holds it the run logs "skipped" and returns without sending. The operator-alert 
 UC-003.AC3 is S-019's, so there is no ``job_runs`` record yet: a manual same-day re-run
 re-sends, and the lock guards only concurrency.
 
-``main`` registers ``EmailServiceSender`` under ``EMAIL_CHANNEL`` — wiring that today only
-``app.main`` does — then calls ``run``, so ``python -m app.jobs.daily_update`` is a
-standalone one-shot. Scheduling the actual 07:00 tick is a later story.
+``main`` wires the outbox senders through ``register_senders`` (the same shared
+composition ``app.main`` uses) then calls ``run``, so
+``python -m app.jobs.daily_update`` is a standalone one-shot. Scheduling the actual
+07:00 tick is a later story.
 """
 
 import logging
@@ -25,8 +26,9 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
-from app.jobs.outbox import register_sender, send_now
+from app.integrations.email_service import EMAIL_CHANNEL
+from app.jobs.outbox import send_now
+from app.jobs.wiring import register_senders
 from app.mapping.email_service import to_daily_update_email
 from app.observability import new_trace
 from app.repository import db
@@ -155,14 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     del argv  # no arguments yet
 
     settings = Settings()
-    register_sender(
-        EMAIL_CHANNEL,
-        EmailServiceSender(
-            api_key=settings.email_api_key.get_secret_value(),
-            base_url=settings.email_api_base_url,
-            database_url=settings.database_url,
-        ),
-    )
+    register_senders(settings)
     run(settings.database_url, datetime.now(UTC))
     return 0
 
