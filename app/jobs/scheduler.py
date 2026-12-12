@@ -26,7 +26,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.config import Settings
-from app.jobs import daily_update, outbox, retention
+from app.jobs import daily_update, event_status, outbox, retention
 from app.jobs.wiring import register_senders
 from app.observability import new_trace
 from app.repository.jobs import write_heartbeat
@@ -69,6 +69,7 @@ REGISTERED_JOBS: tuple[Job, ...] = (
     Job("outbox", outbox.run, interval=timedelta(seconds=60)),
     Job("daily_update", daily_update.run, daily_at="07:00"),
     Job("retention", retention.run, daily_at="03:00"),
+    Job("event_status", event_status.run, interval=timedelta(minutes=5)),
 )
 
 
