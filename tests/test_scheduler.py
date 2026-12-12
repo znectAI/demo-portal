@@ -15,10 +15,10 @@ import logging
 import re
 from datetime import UTC, datetime, timedelta
 
-import app.jobs.scheduler as sched
 import pytest
 import sqlalchemy as sa
 
+import app.jobs.scheduler as sched
 from app.observability import JsonFormatter, current_trace_id, new_trace
 from app.repository import tables
 
