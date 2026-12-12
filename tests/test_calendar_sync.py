@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
+from app.service.calendar_sync import CalendarSyncHandler
 
 from app.canonical import (
     Appointment,
@@ -30,7 +31,6 @@ from app.mapping.google_calendar import to_google_event
 from app.repository import outbox as repo
 from app.repository import tables
 from app.repository.appointments import insert_appointment
-from app.service.calendar_sync import CalendarSyncHandler
 
 NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
 REFERENCE = "APT-0001"
