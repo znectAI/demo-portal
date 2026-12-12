@@ -153,9 +153,10 @@ def test_mark_google_failed_sets_failed_and_leaves_event_id_null(applied_migrati
 def test_has_idempotency_key_true_for_a_row_of_any_status(applied_migrations, status):
     _seed_outbox(applied_migrations, "alert:google-sync:hour:APT-0001", status=status)
 
-    assert outbox_repo.has_idempotency_key(
-        applied_migrations, "alert:google-sync:hour:APT-0001"
-    ) is True
+    assert (
+        outbox_repo.has_idempotency_key(applied_migrations, "alert:google-sync:hour:APT-0001")
+        is True
+    )
 
 
 @pytest.mark.req("UC-001.AC8")
