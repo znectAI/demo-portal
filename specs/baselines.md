@@ -16,4 +16,5 @@ says what it was made from. Rows are never removed: an old baseline is marked su
 | design-v2 | 2026-12-02 | use-cases-v5 | CR-2 | Ravi (business owner), by hand on merge (no gate run) | superseded by design-v3 |
 | design-v1 | 2026-12-01 | use-cases-v4 | — | znectAI architect (technical reviewer (znectAI)), gate 2 | superseded by design-v2 |
 | plan-v1 | 2026-12-03 | design-v2 | — | Ravi (business owner), gate 3 | superseded by plan-v2 |
-| plan-v2 | 2026-12-07 | design-v2 | — | Ravi (business owner), by hand on merge (no gate run) | current |
+| plan-v3 | 2026-12-12 | design-v3 | adds S-027 (scheduler process) | Ravi (business owner), by hand on merge (no gate run) | current |
+| plan-v2 | 2026-12-07 | design-v2 | — | Ravi (business owner), by hand on merge (no gate run) | superseded by plan-v3 |

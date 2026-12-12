@@ -264,6 +264,29 @@ stories:
       and again at final failure (UC-001.AC3, UC-001.AC8). Uses the outbox retry job (S-004) and
       the client (S-006); exactly one event is created across retries because the idempotency key
       is the reference. The reconnect/revocation alert is S-025.
+      The first send of its Google event row comes from the scheduler's outbox drain (S-027).
+  - id: S-027
+    title: Scheduler process — run the jobs on their schedule
+    milestone: M2
+    parent: foundation
+    delivers: []
+    design: [NFR-4, NFR-7]
+    depends_on: [S-004]
+    size: {files: 8, diff_lines: 400}
+    notes: >
+      The one lightweight scheduler process of the overview ("single scheduler process"):
+      `python -m app.jobs.scheduler`, a plain loop over a job table (name, interval or daily local
+      time, function) with no new dependency. It calls each job with `now` under the job's advisory
+      lock (repository/jobs.try_advisory_lock) and starts a new trace per run, and registers the
+      jobs that exist: the outbox drain every minute, and the daily update (S-018, 07:00
+      business-local) and the retention run (S-021, daily) that were built ahead of it; S-015,
+      S-016 and S-017 each add a line later. The sender wiring now
+      duplicated in app.main and jobs.daily_update.main moves to one shared composition function
+      used by the api and the scheduler. It writes a heartbeat so /health/ready reports the
+      scheduler's last beat (X1). A job that raises is logged with its trace id and does not stop
+      the others (P7). Tests call the tick function with a fixed now; none waits. The job_runs table
+      (P7 idempotent per period, catch-up) is a separate small story after this one.
+
   - id: S-012
     title: Anti-abuse — IP rate limit and CAPTCHA verification
     milestone: M2
@@ -326,6 +349,7 @@ stories:
       while it stays Booked — no auto-cancel, no email (C-4). Builds the flagged list on O2
       (S-024) with the to_flagged_appointments_view EX-WEB-4; the slot filtering that consumes the
       same cache is S-008, and deletion/move detection is S-016.
+      Registered in the scheduler (S-027) as a 5-minute job.
   - id: S-016
     title: Detect cancelled and moved appointments
     milestone: M3
@@ -339,6 +363,7 @@ stories:
       google_event_id, mark a deleted event Cancelled (freeing the slot) and treat a moved event as
       cancellation plus busy time, within the 15-minute window. Depends on event ids from S-011 and
       the connection from S-014; the reminder job later honours the Cancelled status (S-017).
+      Registered in the scheduler (S-027) as a 5-minute job.
   - id: S-017
     title: Reminder job — send one reminder at the chosen time
     milestone: M4
@@ -354,6 +379,7 @@ stories:
       (Skipped), retry every 2 minutes until the appointment start then Failed, and never double
       send. Uses the email client (S-005) and the reminder template built here; the Cancelled
       guard is the status set by S-016.
+      Registered in the scheduler (S-027) as a 1-minute job.
   - id: S-018
     title: Daily booking update job
     milestone: M4
@@ -369,6 +395,7 @@ stories:
       sending 0 on an empty day. Retries 3 times within 1 hour then Failed, logged to email_log,
       are built and tested here; the operator-alert tail of UC-003.AC3 is built by S-019, which
       delivers that criterion. The counting and local-day boundary are tested here.
+      Registered in the scheduler (S-027) at 07:00 business-local.
   - id: S-019
     title: Monitoring, alerting and backups
     milestone: M4
@@ -414,6 +441,7 @@ stories:
       months after the appointment date (name, email, phone, note), delete email_log rows after 90
       days and audit_log rows after 12 months. The anonymisation routine is shared with the
       privacy delete in UC-007 (S-023), which must not drift from it.
+      Registered in the scheduler (S-027) as a daily job.
   - id: S-022
     title: Privacy notice (P5) and the booking-form link
     milestone: M5
