@@ -33,10 +33,12 @@ from app.integrations.google_calendar import (
     GOOGLE_CALENDAR_SCOPES,
     GOOGLE_OAUTH_TOKEN_URL,
     BusyInterval,
+    EventTime,
     GoogleCalendarEventSender,
     TokenSet,
     exchange_code,
     freebusy,
+    get_event,
     refresh_access_token,
 )
 
@@ -589,3 +591,129 @@ def test_send_returns_existing_event_id():
     )
 
     assert result == "event-1"
+
+
+# ---------------------------------------------------------------- get_event (S-016 S1)
+
+EVENT_READ_ID = "event-read-1"
+
+_EVENT_START = "2026-12-01T14:00:00Z"
+_EVENT_END = "2026-12-01T14:30:00Z"
+
+
+def _read_client(handler) -> httpx.Client:
+    """Run ``get_event`` against the given ``MockTransport`` handler."""
+    return get_event(
+        calendar_id=CALENDAR_ID,
+        event_id=EVENT_READ_ID,
+        access_token=_BEARER,
+        client=_client(handler),
+    )
+
+
+@pytest.mark.req("P1")
+def test_get_event_returns_time():
+    captured = []
+
+    def handler(request):
+        captured.append(request)
+        return httpx.Response(
+            200,
+            json={"start": {"dateTime": _EVENT_START}, "end": {"dateTime": _EVENT_END}},
+        )
+
+    result = _read_client(handler)
+
+    assert result == EventTime(
+        start=datetime(2026, 12, 1, 14, 0, tzinfo=UTC),
+        end=datetime(2026, 12, 1, 14, 30, tzinfo=UTC),
+    )
+    request = captured[0]
+    assert request.method == "GET"
+    assert str(request.url) == (
+        f"{GOOGLE_CALENDAR_BASE_URL}/calendars/{CALENDAR_ID}/events/{EVENT_READ_ID}"
+    )
+    assert request.headers["authorization"] == f"Bearer {_BEARER}"
+
+
+@pytest.mark.req("P1")
+def test_get_event_none_on_cancelled_200():
+    # A deleted event answers 200 with ``status: "cancelled"`` and no ``start``/``end``:
+    # it reads as gone rather than raising on the missing times.
+    captured = []
+
+    def handler(request):
+        captured.append(request)
+        return httpx.Response(200, json={"status": "cancelled"})
+
+    result = _read_client(handler)
+
+    assert result is None
+    assert captured[0].method == "GET"
+
+
+@pytest.mark.req("P1")
+@pytest.mark.parametrize("status_code", [404, 410])
+def test_get_event_none_on_404_and_410(status_code):
+    def handler(request):
+        return httpx.Response(status_code)
+
+    assert _read_client(handler) is None
+
+
+@pytest.mark.req("P1")
+def test_get_event_retryable_failure_on_429():
+    def handler(request):
+        return httpx.Response(429, headers={"Retry-After": "60"})
+
+    with pytest.raises(senders.TemporaryFailure):
+        _read_client(handler)
+
+
+@pytest.mark.req("P1")
+@pytest.mark.parametrize("status_code", [500, 503])
+def test_get_event_retryable_failure_on_5xx(status_code):
+    def handler(request):
+        return httpx.Response(status_code)
+
+    with pytest.raises(senders.TemporaryFailure):
+        _read_client(handler)
+
+
+@pytest.mark.req("P1")
+def test_get_event_retryable_failure_on_timeout():
+    def handler(request):
+        raise httpx.TimeoutException("timed out")
+
+    with pytest.raises(senders.TemporaryFailure):
+        _read_client(handler)
+
+
+@pytest.mark.req("P1")
+@pytest.mark.parametrize("status_code", [400, 403])
+def test_get_event_permanent_failure_on_other_4xx(status_code):
+    def handler(request):
+        return httpx.Response(status_code)
+
+    with pytest.raises(senders.PermanentFailure):
+        _read_client(handler)
+
+
+@pytest.mark.req("P1")
+@pytest.mark.parametrize(
+    "body",
+    [
+        # A live (non-cancelled) 200 whose ``start`` lacks ``dateTime``.
+        {"start": {}, "end": {"dateTime": _EVENT_END}},
+        # A live 200 whose ``end`` lacks ``dateTime``.
+        {"start": {"dateTime": _EVENT_START}, "end": {}},
+        # All-day events carry ``date``, not ``dateTime``: not a live timed event.
+        {"start": {"date": "2026-12-01"}, "end": {"dateTime": _EVENT_END}},
+    ],
+)
+def test_get_event_permanent_on_live_missing_times(body):
+    def handler(request):
+        return httpx.Response(200, json=body)
+
+    with pytest.raises(senders.PermanentFailure):
+        _read_client(handler)
