@@ -236,6 +236,30 @@ describe("BffError", () => {
     });
   });
 
+  it("[EX-WEB-9] surfaces the structured error kind, message and reference", async () => {
+    installFetch(() =>
+      responseOf(422, {
+        error: {
+          reference: "4bf92f35",
+          kind: "limitReached",
+          message: "You already have 2 upcoming appointments. Please call 01234 567890 to book another.",
+          returnTo: null,
+          keepDetails: true,
+        },
+      }),
+    );
+
+    const error = await expectBffError(bffPost<unknown>("/bookings", {}));
+
+    expect(error.status).toBe(422);
+    expect(error.kind).toBe("limitReached");
+    expect(error.message).toBe(
+      "You already have 2 upcoming appointments. Please call 01234 567890 to book another.",
+    );
+    expect(error.reference).toBe("4bf92f35");
+    expect(error.fieldErrors).toEqual({});
+  });
+
   it("[EX-WEB-21] falls back to the call's own trace id when the body has no traceId", async () => {
     const { calls } = installFetch(() => responseOf(500, { title: "boom" }));
 

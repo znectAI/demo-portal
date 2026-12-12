@@ -36,8 +36,6 @@ interface BookingFormView {
 const TITLE = "Check and confirm";
 const LOADING_MESSAGE = "Loading your details…";
 const UNEXPECTED_MESSAGE = "Something went wrong. Please try again.";
-const LIMIT_MESSAGE =
-  "You already have 2 upcoming appointments. Please call us to book another.";
 const SUBMITTING_LABEL = "Booking…";
 
 type ScreenState =
@@ -47,7 +45,7 @@ type ScreenState =
 
 /** A failed Confirm: the EX-WEB-9 limit, EX-WEB-6 field errors, or the EX-WEB-21 unexpected view. */
 type SubmitError =
-  | { kind: "limit"; reference: string }
+  | { kind: "limit"; reference: string; message: string }
   | { kind: "fields"; fieldErrors: Record<string, string> }
   | { kind: "unexpected"; reference: string };
 
@@ -91,9 +89,11 @@ function ReviewSummary(props: { view: BookingFormView; details: BookingDetails }
  * details for a last check, renders the Turnstile widget, and on Confirm posts
  * the EX-WEB-3 command (with the `captchaToken`) to `/ui/api/bookings`. The 201
  * carries the EX-WEB-2 confirmation to P4; a 409 slot-taken clears the slot,
- * flags the notice and returns to P1 (details kept); a 422 with `fieldErrors`
- * shows EX-WEB-6, a 422 without them is the EX-WEB-9 limit message, and anything
- * else is the generic EX-WEB-21 view.
+ * flags the notice and returns to P1 (details kept); a 422 whose `error.kind` is
+ * `limitReached` shows the EX-WEB-9 limit message (with the business phone), a
+ * 422 with `fieldErrors` shows EX-WEB-6, and anything else (including an
+ * unrecognised 422 like a slot that fell out of the bookable window) is the
+ * generic EX-WEB-21 view.
  */
 export function Review(): JSX.Element {
   const navigate = useNavigate();
@@ -161,10 +161,16 @@ export function Review(): JSX.Element {
           resetCaptcha();
           navigate("/");
         } else if (error.status === 422) {
-          if (Object.keys(error.fieldErrors).length > 0) {
+          if (error.kind === "limitReached") {
+            setSubmitError({
+              kind: "limit",
+              reference: error.reference,
+              message: error.message,
+            });
+          } else if (Object.keys(error.fieldErrors).length > 0) {
             setSubmitError({ kind: "fields", fieldErrors: error.fieldErrors });
           } else {
-            setSubmitError({ kind: "limit", reference: error.reference });
+            setSubmitError({ kind: "unexpected", reference: error.reference });
           }
         } else {
           setSubmitError({ kind: "unexpected", reference: error.reference });
@@ -197,7 +203,7 @@ export function Review(): JSX.Element {
 
           {submitError?.kind === "limit" ? (
             <Box role="alert">
-              <Typography component="p">{LIMIT_MESSAGE}</Typography>
+              <Typography component="p">{submitError.message}</Typography>
               {submitError.reference === "" ? null : (
                 <Typography component="code">{submitError.reference}</Typography>
               )}
