@@ -124,6 +124,21 @@ def _pending_only():
     return tables.outbox.c.status == OutboxStatus.PENDING.value
 
 
+def has_idempotency_key(database_url: str, idempotency_key: str) -> bool:
+    """Return ``True`` when any outbox row (any status) already carries ``idempotency_key``.
+
+    This is the exactly-once guard behind the Google sync alert emails: a prior alert
+    for the same ``(stage, reference)`` is never enqueued twice (UC-001.AC8).
+    """
+    stmt = (
+        sa.select(sa.func.count())
+        .select_from(tables.outbox)
+        .where(tables.outbox.c.idempotency_key == idempotency_key)
+    )
+    with engine(database_url).connect() as conn:
+        return conn.execute(stmt).scalar_one() > 0
+
+
 def load_due(database_url: str, now: datetime, limit: int) -> list[OutboxRow]:
     """Return the ``pending`` rows due at ``now``, ascending by ``next_attempt_at``."""
     stmt = (

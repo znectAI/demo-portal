@@ -210,3 +210,54 @@ def test_email_event_from_json_unknown_type_raises():
 def test_email_event_from_json_missing_type_raises():
     with pytest.raises(ValueError):
         mapping.email_event_from_json({"trace_id": TRACE_ID})
+
+
+# ---------------------------------------------------------------- Google sync alerts (S3)
+
+
+def test_alert_email_dataclass_fields():
+    assert {field.name for field in fields(mapping.AlertEmail)} == {
+        "to",
+        "subject",
+        "text_body",
+        "html_body",
+    }
+
+
+def test_google_sync_alert_email_hour():
+    email = mapping.to_google_sync_alert_email(
+        owner_email="owner@example.com",
+        stage="hour",
+        reference=REFERENCE,
+        trace_id=TRACE_ID,
+    )
+
+    assert email.to == "owner@example.com"
+    assert email.subject == "Google Calendar sync is delayed"
+    # X1: the alert names the reference and trace id, and says the event has not
+    # reached the calendar after over an hour of failures.
+    assert REFERENCE in email.text_body
+    assert TRACE_ID in email.text_body
+    assert "over an hour" in email.text_body.lower()
+    assert REFERENCE in email.html_body
+    assert TRACE_ID in email.html_body
+
+
+def test_google_sync_alert_email_final():
+    email = mapping.to_google_sync_alert_email(
+        owner_email="owner@example.com",
+        stage="final",
+        reference=REFERENCE,
+        trace_id=TRACE_ID,
+    )
+
+    assert email.to == "owner@example.com"
+    assert email.subject == "Google Calendar sync failed"
+    # X1 + UC-001.AC8: the event could not be created and its sync status is now Failed,
+    # naming the reference and trace id.
+    assert REFERENCE in email.text_body
+    assert TRACE_ID in email.text_body
+    assert "could not" in email.text_body.lower()
+    assert "Failed" in email.text_body
+    assert REFERENCE in email.html_body
+    assert TRACE_ID in email.html_body

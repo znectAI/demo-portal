@@ -25,7 +25,7 @@ repository and integrations, never ``sqlalchemy``/``httpx``.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol
 
 from app.integrations import senders
 from app.observability import mask_pii, new_trace
@@ -42,6 +42,35 @@ def register_sender(channel: str, sender: senders.Sender) -> None:
     _registry[channel] = sender
 
 
+class SyncHandler(Protocol):
+    """A per-channel sync hook the dispatcher notifies around row transitions.
+
+    Values are duck-typed (the service layer never imports the jobs layer), so the
+    in-process handler just needs these three methods. Each runs under the row's
+    restored trace id (P-ADR-007/X1) and gets the row as loaded by the repository.
+    """
+
+    def on_sent(self, row: repo.OutboxRow, result: Any) -> None:
+        """Called after ``mark_sent``; ``result`` is the sender's return value."""
+        ...
+
+    def on_retry(self, row: repo.OutboxRow, now: datetime) -> None:
+        """Called after a retryable failure reschedules the row (still pending)."""
+        ...
+
+    def on_failed(self, row: repo.OutboxRow) -> None:
+        """Called after ``mark_failed`` (PermanentFailure or retry exhaustion)."""
+        ...
+
+
+_sync_registry: dict[str, SyncHandler] = {}
+
+
+def register_sync(channel: str, handler: SyncHandler) -> None:
+    """Wire ``handler`` into the sync registry under ``channel``."""
+    _sync_registry[channel] = handler
+
+
 @dataclass(frozen=True)
 class OutboxRun:
     """Counts for one ``run``: rows attempted, and how each resolved."""
@@ -52,17 +81,26 @@ class OutboxRun:
     failed: int = 0
 
 
-def _retry_or_fail(database_url: str, now: datetime, row: repo.OutboxRow, error: str) -> str:
+def _retry_or_fail(
+    database_url: str,
+    now: datetime,
+    row: repo.OutboxRow,
+    error: str,
+    sync: SyncHandler | None,
+) -> str:
     """Resolve a retryable failure for ``row``; return "retried" or "failed".
 
     Reached on ``TemporaryFailure`` and on any unexpected sender error (a bug or an
     unmapped transport failure), which the outbox treats as retryable so one bad row can
     never abort ``run``'s drain or make ``send_now`` raise. The error is ``mask_pii``-ed
     (ADR-002) before persisting, and once ``attempts`` reaches ``max_attempts`` the row
-    is terminal, matching the documented backoff schedule.
+    is terminal, matching the documented backoff schedule. The channel's sync handler is
+    notified of the reschedule (``on_retry``) or terminal transition (``on_failed``).
     """
     if row.attempts + 1 >= row.max_attempts:
         repo.mark_failed(database_url, row.id, last_error=mask_pii(error))
+        if sync is not None:
+            sync.on_failed(row)
         return "failed"
     delay = min(row.cap_delay_seconds, row.base_delay_seconds * (2**row.attempts))
     repo.mark_retry(
@@ -72,6 +110,8 @@ def _retry_or_fail(database_url: str, now: datetime, row: repo.OutboxRow, error:
         next_attempt_at=now + timedelta(seconds=delay),
         last_error=mask_pii(error),
     )
+    if sync is not None:
+        sync.on_retry(row, now)
     return "retried"
 
 
@@ -81,6 +121,7 @@ def _dispatch(database_url: str, now: datetime, row: repo.OutboxRow) -> str:
     new_trace(row.trace_id)
 
     sender = _registry.get(row.channel)
+    sync = _sync_registry.get(row.channel)
     if sender is None:
         repo.mark_failed(
             database_url,
@@ -90,20 +131,24 @@ def _dispatch(database_url: str, now: datetime, row: repo.OutboxRow) -> str:
         return "failed"
 
     try:
-        sender.send(
+        result = sender.send(
             payload=row.payload,
             idempotency_key=row.idempotency_key,
             trace_id=row.trace_id,
         )
     except senders.PermanentFailure as exc:
         repo.mark_failed(database_url, row.id, last_error=mask_pii(str(exc)))
+        if sync is not None:
+            sync.on_failed(row)
         return "failed"
     except senders.TemporaryFailure as exc:
-        return _retry_or_fail(database_url, now, row, str(exc))
+        return _retry_or_fail(database_url, now, row, str(exc), sync)
     except Exception as exc:  # noqa: BLE001 - any unexpected sender error is retryable
-        return _retry_or_fail(database_url, now, row, str(exc))
+        return _retry_or_fail(database_url, now, row, str(exc), sync)
 
     repo.mark_sent(database_url, row.id, sent_at=now)
+    if sync is not None:
+        sync.on_sent(row, result)
     return "sent"
 
 

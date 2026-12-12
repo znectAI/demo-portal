@@ -1,19 +1,22 @@
-"""Email-service mapping: confirmation, daily update (EX-EMAIL-1) and delivery events.
+"""Email-service mapping: confirmation, daily update (EX-EMAIL-1), delivery events and
+the Google sync alert.
 
 Outbound (P3): ``to_confirmation_email`` turns a canonical appointment into the email the
 transactional service sends, with a plain-text body and an HTML body both rendered in the
 business's local time zone and an ``.ics`` attachment that carries the UTC instants
 (R-INT-10); ``to_daily_update_email`` maps the daily summary counts to the owner's update
-email (UC-003). Inbound (P4): ``email_event_from_json`` turns the delivery/bounce webhook's
-JSON into an ``EmailDeliveryEvent``; a missing ``trace_id`` or an unknown ``type`` raises
-``ValueError`` (→ api 422).
+email (UC-003); ``to_google_sync_alert_email`` maps the owner's Google sync "hour" and
+"final" failure alerts, naming the reference and trace id (UC-001.AC8). Inbound (P4):
+``email_event_from_json`` turns the delivery/bounce webhook's JSON into an
+``EmailDeliveryEvent``; a missing ``trace_id`` or an unknown ``type`` raises ``ValueError``
+(→ api 422).
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from app.canonical import Appointment
@@ -47,6 +50,19 @@ class DailyUpdateEmail:
     subject: str
     text_body: str
     html_body: str
+
+
+@dataclass(frozen=True)
+class AlertEmail:
+    """One owner alert email: recipient, subject and bodies (UC-001.AC8)."""
+
+    to: str
+    subject: str
+    text_body: str
+    html_body: str
+
+
+GoogleSyncAlertStage = Literal["hour", "final"]
 
 
 class EmailDeliveryStatus(StrEnum):
@@ -163,6 +179,55 @@ def to_daily_update_email(
     )
 
     return DailyUpdateEmail(
+        to=owner_email,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+    )
+
+
+def to_google_sync_alert_email(
+    *,
+    owner_email: str,
+    stage: GoogleSyncAlertStage,
+    reference: str,
+    trace_id: str,
+) -> AlertEmail:
+    """Map a Google sync failure to the owner's alert email (UC-001.AC8, X1).
+
+    ``hour`` reports that the event has not reached the calendar after more than one hour
+    of failures; ``final`` reports that the event could not be created and its sync status
+    is now ``Failed``. Both name the appointment reference and the trace id.
+    """
+    if stage == "hour":
+        subject = "Google Calendar sync is delayed"
+        text_body = (
+            f"Google Calendar sync is delayed for appointment {reference}. "
+            "The event has not reached your calendar after over an hour of failures. "
+            f"Trace id: {trace_id}."
+        )
+        html_body = (
+            f"<p>Google Calendar sync is delayed for appointment {reference}.</p>"
+            "<p>The event has not reached your calendar after over an hour of failures.</p>"
+            f"<p>Trace id: {trace_id}.</p>"
+        )
+    elif stage == "final":
+        subject = "Google Calendar sync failed"
+        text_body = (
+            f"Google Calendar sync failed for appointment {reference}. "
+            "The event could not be created in your calendar and its sync status is now Failed. "
+            f"Trace id: {trace_id}."
+        )
+        html_body = (
+            f"<p>Google Calendar sync failed for appointment {reference}.</p>"
+            "<p>The event could not be created in your calendar and its sync status "
+            "is now Failed.</p>"
+            f"<p>Trace id: {trace_id}.</p>"
+        )
+    else:
+        raise ValueError(f"unknown Google sync alert stage {stage!r}")
+
+    return AlertEmail(
         to=owner_email,
         subject=subject,
         text_body=text_body,
