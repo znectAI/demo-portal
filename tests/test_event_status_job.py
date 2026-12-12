@@ -15,12 +15,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from app.service.event_status import (
-    EventDeleted,
-    EventPresent,
-    EventStatusPoll,
-    EventUnavailable,
-)
 from pydantic import SecretStr
 
 from app.canonical import (
@@ -38,6 +32,12 @@ from app.repository import tables
 from app.repository.appointments import insert_appointment, mark_google_synced
 from app.repository.jobs import try_advisory_lock
 from app.service.booking import GoogleCalendarCredentials
+from app.service.event_status import (
+    EventDeleted,
+    EventPresent,
+    EventStatusPoll,
+    EventUnavailable,
+)
 
 NOW = datetime(2026, 11, 30, 6, 0, tzinfo=UTC)
 BOOKED_START = datetime(2026, 11, 30, 9, 0, tzinfo=UTC)

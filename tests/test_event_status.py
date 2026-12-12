@@ -13,13 +13,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from app.service.event_status import (
-    EventDeleted,
-    EventPresent,
-    EventStatusPoll,
-    EventUnavailable,
-    poll,
-)
 
 from app.canonical import (
     Appointment,
@@ -32,6 +25,13 @@ from app.repository import tables
 from app.repository.appointments import insert_appointment, mark_google_synced
 from app.service import slot_list
 from app.service.busy_cache import BusyInterval, busy_cache
+from app.service.event_status import (
+    EventDeleted,
+    EventPresent,
+    EventStatusPoll,
+    EventUnavailable,
+    poll,
+)
 
 # Monday 2026-11-30. Amsterdam is CET (UTC+1) in November.
 NOW = datetime(2026, 11, 30, 6, 0, tzinfo=UTC)  # the poll's UTC-aware "now"
