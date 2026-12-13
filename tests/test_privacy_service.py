@@ -16,9 +16,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-
-from app.canonical import AppointmentStatus
-from app.repository import retention, tables
 from app.service.privacy import (
     DeleteBlocked,
     DeleteResult,
@@ -27,6 +24,9 @@ from app.service.privacy import (
     export_appointments,
     search,
 )
+
+from app.canonical import AppointmentStatus
+from app.repository import retention, tables
 
 OWNER = "owner@example.com"
 EMAIL = "customer@example.com"
