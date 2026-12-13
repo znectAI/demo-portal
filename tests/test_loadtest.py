@@ -232,9 +232,7 @@ def test_local_scenario_fakes_google_and_email(monkeypatch, clean_loadtest_db):
     monkeypatch.setattr(
         "app.integrations.google_calendar.recheck_access_token", fake_recheck_access_token
     )
-    monkeypatch.setattr(
-        "app.integrations.google_calendar.recheck_freebusy", fake_recheck_freebusy
-    )
+    monkeypatch.setattr("app.integrations.google_calendar.recheck_freebusy", fake_recheck_freebusy)
 
     options = LoadTestOptions(base_url="http://local", visitors=3, bookings=3)
     report = run_local_scenario(options, database_url=url, encryption_key=_TEST_KEY)
@@ -420,9 +418,15 @@ def test_run_http_scenario_collects_samples(monkeypatch):
 
     def handler(request):
         if request.method == "GET":
-            body = {"days": [{"date": "2026-12-01", "times": ["10:00"], "slots": [
-                {"start": start, "end": start} for start in starts
-            ]}]}
+            body = {
+                "days": [
+                    {
+                        "date": "2026-12-01",
+                        "times": ["10:00"],
+                        "slots": [{"start": start, "end": start} for start in starts],
+                    }
+                ]
+            }
             return httpx.Response(200, json=body)
         return httpx.Response(201, json={"ok": True})
 
