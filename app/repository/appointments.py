@@ -34,6 +34,7 @@ from app.canonical.enums import (
 from app.canonical.models import Appointment
 from app.repository import tables
 from app.repository.mappers import appointment_from_row
+from app.repository.retention import REMOVED
 
 # The standalone Postgres sequence created by migration 0004.
 _REFERENCE_SEQ = sa.Sequence("appointment_reference_seq")
@@ -221,6 +222,24 @@ def load_synced_booked(conn: Connection, now: datetime) -> list[Appointment]:
             tables.appointments.c.end_time > now,
         )
         .order_by(tables.appointments.c.reference)
+    )
+    return [appointment_from_row(row) for row in conn.execute(stmt).mappings()]
+
+
+def load_by_email(conn: Connection, email: str) -> list[Appointment]:
+    """Return every appointment for ``email`` (case-insensitive), in slot order (S-023).
+
+    Matching is case-insensitive (UC-007) and rows whose ``customer_email`` is the fixed
+    anonymisation marker never match, so a search after a privacy delete finds nothing.
+    Ordering is ``start_time`` ascending then ``reference`` so the tie-break is stable.
+    """
+    stmt = (
+        sa.select(tables.appointments)
+        .where(
+            sa.func.lower(tables.appointments.c.customer_email) == email.lower(),
+            tables.appointments.c.customer_email != REMOVED,
+        )
+        .order_by(tables.appointments.c.start_time, tables.appointments.c.reference)
     )
     return [appointment_from_row(row) for row in conn.execute(stmt).mappings()]
 

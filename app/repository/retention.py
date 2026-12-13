@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import sqlalchemy as sa
+from sqlalchemy.engine import Connection
 
 from app.repository import tables
 from app.repository.db import engine
@@ -116,27 +117,38 @@ def apply_rule(database_url: str, rule: RetentionRule, now: datetime) -> int:
             return result.rowcount
 
 
-def anonymise_appointments(database_url: str, *, references: Sequence[str]) -> int:
-    """Anonymise exactly the given references with the appointments rule's transform.
+def anonymise_appointments_in(conn: Connection, *, references: Sequence[str]) -> int:
+    """Anonymise the given references with the appointments rule's transform.
 
-    Shared with the UC-007 privacy delete (S-023): the ``set_columns`` and the
+    The connection-taking form (S-023, S1): the ``set_columns`` and the
     ``customer_email <> "[removed]"`` guard come from the appointments retention rule, so
-    the two paths cannot drift. Returns the count of rows actually anonymised (a row
-    already marked is left untouched and not counted).
+    this path and the 12-month job cannot drift. Runs inside the caller's transaction and
+    returns the count of rows actually anonymised (a row already marked is left untouched
+    and not counted).
     """
     rule = next(r for r in RETENTION_RULES if r.table == "appointments")
     assert rule.set_columns is not None
     assert rule.guard_column is not None
 
     table = tables.metadata.tables["appointments"]
+    result = conn.execute(
+        sa.update(table)
+        .where(
+            table.c.reference.in_(references),
+            table.c[rule.guard_column] != REMOVED,
+        )
+        .values(**rule.set_columns)
+    )
+    return result.rowcount
+
+
+def anonymise_appointments(database_url: str, *, references: Sequence[str]) -> int:
+    """Anonymise exactly the given references in their own committed transaction.
+
+    Shared with the UC-007 privacy delete (S-023): delegates to
+    ``anonymise_appointments_in`` so the two paths share one transform, while keeping the
+    existing self-transacting signature for S-021 callers and tests.
+    """
     with engine(database_url).connect() as conn:
         with conn.begin():
-            result = conn.execute(
-                sa.update(table)
-                .where(
-                    table.c.reference.in_(references),
-                    table.c[rule.guard_column] != REMOVED,
-                )
-                .values(**rule.set_columns)
-            )
-            return result.rowcount
+            return anonymise_appointments_in(conn, references=references)
