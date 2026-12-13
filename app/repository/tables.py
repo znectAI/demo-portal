@@ -152,3 +152,17 @@ scheduler_heartbeat = sa.Table(
     sa.Column("id", sa.Integer, primary_key=True),
     sa.Column("last_beat_at", sa.DateTime(timezone=True), nullable=False),
 )
+
+# Shared busy-time cache (ADR-004 / R-SRC-4): platform infrastructure, not a canonical
+# entity. Holds only each busy span's start/end instants plus a freshness stamp and a
+# surrogate id — no event titles, ids or other details. The scheduler process's busy-time
+# poll writes it and the api process's slot list / Confirm fallback read it, replacing
+# the per-process in-memory store so both processes see the same owner busy times.
+busy_cache = sa.Table(
+    "busy_cache",
+    metadata,
+    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column("start_time", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("end_time", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("stamped_at", sa.DateTime(timezone=True), nullable=False),
+)
