@@ -18,6 +18,9 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 import sqlalchemy as sa
+from cryptography.fernet import Fernet
+
+from app.api.rate_limit import booking_rate_limiter
 from app.loadtest import (
     CAVEAT,
     CONFIRM_P95_LIMIT_MS,
@@ -37,9 +40,6 @@ from app.loadtest import (
 )
 from app.loadtest import scenario as loadtest_scenario
 from app.loadtest.scenario import booking_payload, slot_starts_from, visitor_email
-from cryptography.fernet import Fernet
-
-from app.api.rate_limit import booking_rate_limiter
 from app.repository import tables
 from app.service.busy_cache import busy_cache
 
