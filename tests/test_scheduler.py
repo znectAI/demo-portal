@@ -21,6 +21,7 @@ import sqlalchemy as sa
 import app.jobs.scheduler as sched
 from app.observability import JsonFormatter, current_trace_id, new_trace
 from app.repository import tables
+from app.service.busy_cache import BUSY_CACHE_TTL
 
 URL = "postgresql+psycopg://postgres@localhost:5432/app_test"
 NEW_YORK = "America/New_York"
@@ -233,10 +234,10 @@ def test_ac4_registered_jobs_names_and_schedules():
     jobs = sched.REGISTERED_JOBS
 
     # S-016 appends ``event_status`` at a 5-minute interval so a deletion is seen within
-    # the 15-minute window, S-015 appends ``busy_time`` at a 5-minute interval so the
-    # free/busy cache is refreshed and affected appointments flagged, and S-017 appends
-    # ``reminder`` at a 1-minute interval so a reminder goes out within 2 minutes of its
-    # due time (NFR-4).
+    # the 15-minute window, S-015 appends ``busy_time`` at a 4-minute interval so the
+    # free/busy cache is refreshed and affected appointments flagged (ADR-004), and S-017
+    # appends ``reminder`` at a 1-minute interval so a reminder goes out within 2 minutes
+    # of its due time (NFR-4).
     assert [j.name for j in jobs] == [
         "outbox",
         "daily_update",
@@ -255,7 +256,7 @@ def test_ac4_registered_jobs_names_and_schedules():
     assert retention.daily_at == "03:00"
     assert event_status.interval == timedelta(minutes=5)
     assert event_status.daily_at is None
-    assert busy_time.interval == timedelta(minutes=5)
+    assert busy_time.interval == timedelta(minutes=4)
     assert busy_time.daily_at is None
     assert reminder.interval == timedelta(minutes=1)
     assert reminder.daily_at is None
@@ -263,6 +264,16 @@ def test_ac4_registered_jobs_names_and_schedules():
     # Exactly one schedule per job.
     for job in jobs:
         assert (job.interval is None) != (job.daily_at is None)
+
+
+@pytest.mark.req("ADR-004")
+def test_busy_time_interval_plus_poll_delay_is_shorter_than_cache_ttl():
+    # A 4-minute poll plus the scheduler's 5-second tick delay lands a fresh entry before
+    # the previous one reaches the 5-minute freshness boundary (ADR-004).
+    busy_time_job = next(job for job in sched.REGISTERED_JOBS if job.name == "busy_time")
+
+    assert busy_time_job.interval == timedelta(minutes=4)
+    assert busy_time_job.interval + timedelta(seconds=sched._POLL_SECONDS) < BUSY_CACHE_TTL
 
 
 @pytest.mark.req("P7")

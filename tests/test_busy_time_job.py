@@ -34,7 +34,7 @@ from app.repository import tables
 from app.repository.appointments import insert_appointment, mark_google_synced
 from app.repository.jobs import try_advisory_lock
 from app.service.booking import GoogleCalendarCredentials
-from app.service.busy_cache import BusyInterval, busy_cache
+from app.service.busy_cache import BusyInterval
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 FRIDAY_14 = datetime(2026, 12, 4, 14, 0, tzinfo=UTC)
@@ -52,17 +52,16 @@ _DATABASE_URL = "postgresql+psycopg://postgres@localhost:5432/app_test"
 
 @pytest.fixture(autouse=True)
 def _clean(applied_migrations):
-    """Reset the module factory, busy cache and the tables the job touches."""
+    """Reset the module factory, busy cache table and the tables the job touches."""
     busy_time._reader_factory = None
-    busy_cache.clear()
     with sa.create_engine(applied_migrations).connect() as conn:
         with conn.begin():
+            conn.execute(sa.delete(tables.busy_cache))
             conn.execute(sa.delete(tables.appointments))
             conn.execute(sa.delete(tables.google_connection))
             conn.execute(sa.delete(tables.settings))
     yield
     busy_time._reader_factory = None
-    busy_cache.clear()
 
 
 def _seed_booked(url: str, reference: str, start_time: datetime, event_id: str) -> None:
