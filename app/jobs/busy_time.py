@@ -18,14 +18,16 @@ poll reports ``read_failed`` instead of raising (R-INT-7 / P7).
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 
+from app.integrations import senders
 from app.integrations.google_calendar import freebusy, refresh_access_token
-from app.observability import new_trace
+from app.observability import current_trace_id, new_trace
 from app.repository.jobs import try_advisory_lock
 from app.service.booking import load_google_credentials
 from app.service.busy_cache import BusyInterval
 from app.service.busy_time import BusyReader, BusyTimePoll, poll
+from app.service.google_connection import mark_revoked
 
 logger = logging.getLogger(__name__)
 
@@ -67,11 +69,21 @@ def make_busy_reader_factory(
         if credentials is None:
             return lambda time_min, time_max: None
 
-        access_token = refresh_access_token(
-            refresh_token=credentials.refresh_token,
-            client_id=client_id,
-            client_secret=client_secret,
-        ).access_token
+        try:
+            access_token = refresh_access_token(
+                refresh_token=credentials.refresh_token,
+                client_id=client_id,
+                client_secret=client_secret,
+            ).access_token
+        except senders.GrantRevoked:
+            # S-025 S4: the poll's token refresh is a detection point; record the revoked
+            # connection once (owner alert enqueued) and degrade to the unavailable reader.
+            mark_revoked(
+                database_url,
+                now=datetime.now(UTC),
+                trace_id=current_trace_id(),
+            )
+            return lambda time_min, time_max: None
 
         def reader(time_min: datetime, time_max: datetime) -> list[BusyInterval] | None:
             try:
