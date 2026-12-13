@@ -83,7 +83,7 @@
 .bk-cal__grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .bk-cal__dow { text-align: center; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--bk-muted); padding: 6px 0; }
 .bk-cal__day {
-  aspect-ratio: 1 / 1; min-height: 44px; border: none; border-radius: 50%;
+  aspect-ratio: 1 / 1; min-width: 44px; min-height: 44px; border: none; border-radius: 50%;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   background: transparent; color: var(--bk-faint); font-size: 15px;
 }
@@ -162,11 +162,15 @@
   .bk-page { padding: 16px 12px 40px; }
   .bk-container { gap: 24px; }
   .bk-hero { padding: 24px 22px 28px; border-radius: 18px; }
-  .bk-main { padding: 20px; }
+  /* 12px side padding so seven 44px day cells (308px) fit inside the card at
+     360px; the grid also drops its gaps below (NFR-6: 44px targets, no sideways
+     scroll). */
+  .bk-main { padding: 20px 12px; }
   .bk-shell__card { padding: 20px; }
   .bk-review { grid-template-columns: 1fr; row-gap: 2px; }
   .bk-review dd { margin-bottom: 10px; }
   .bk-cal { max-width: none; }
+  .bk-cal__grid { gap: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .bk-slot, .bk-pill, .bk-cal__day, .bk-btn { transition: background-color 120ms, border-color 120ms, color 120ms; }
