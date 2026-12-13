@@ -13,6 +13,8 @@ drains due rows (``load_due``), both through one shared dispatch:
 * ``TemporaryFailure`` either marks it ``failed`` once ``attempts`` reaches
   ``max_attempts`` or reschedules it at ``now + min(cap, base * 2 ** attempts)``
   (exponential backoff, capped — NFR-4 1→30-minute schedule);
+* ``GrantRevoked`` first records the revoked connection via ``on_revoked`` (S-025) and
+  then follows the same ordinary retry path;
 * any other sender exception is treated the same retryable way, so one bad row never
   aborts ``run``'s drain or makes ``send_now`` raise;
 * ``last_error`` is stored ``mask_pii``-ed (ADR-002).
@@ -52,7 +54,7 @@ class SyncHandler(Protocol):
     """A per-channel sync hook the dispatcher notifies around row transitions.
 
     Values are duck-typed (the service layer never imports the jobs layer), so the
-    in-process handler just needs these three methods. Each runs under the row's
+    in-process handler just needs these four methods. Each runs under the row's
     restored trace id (P-ADR-007/X1) and gets the row as loaded by the repository.
     """
 
@@ -66,6 +68,10 @@ class SyncHandler(Protocol):
 
     def on_failed(self, row: repo.OutboxRow) -> None:
         """Called after ``mark_failed`` (PermanentFailure or retry exhaustion)."""
+        ...
+
+    def on_revoked(self, row: repo.OutboxRow, now: datetime) -> None:
+        """Called when the sender reports a revoked grant, before the normal retry."""
         ...
 
 
@@ -148,6 +154,11 @@ def _dispatch(database_url: str, now: datetime, row: repo.OutboxRow) -> str:
             sync.on_failed(row)
         return "failed"
     except senders.TemporaryFailure as exc:
+        return _retry_or_fail(database_url, now, row, str(exc), sync)
+    except senders.GrantRevoked as exc:
+        # S-025: record the revocation once, then the ordinary retryable path (never parked).
+        if sync is not None:
+            sync.on_revoked(row, now)
         return _retry_or_fail(database_url, now, row, str(exc), sync)
     except Exception as exc:  # noqa: BLE001 - any unexpected sender error is retryable
         return _retry_or_fail(database_url, now, row, str(exc), sync)
