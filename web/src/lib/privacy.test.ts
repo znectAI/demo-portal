@@ -6,7 +6,7 @@
 // named "customer-data.csv") and `deletePrivacy` (POST the delete with the CSRF token).
 // The tests exercise only the public contract: a fetched URL/method/headers plus, for the
 // export, the object-URL + anchor-click download the plan specifies.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { deletePrivacy, exportPrivacy, searchPrivacy } from "./privacy";
 import { setCsrfToken } from "./csrf";
@@ -147,12 +147,9 @@ describe("exportPrivacy", () => {
   it("fetches the CSV and hands the browser an object-URL download", async () => {
     const objectUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock-url");
     const revokeSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    let clickedAnchor: HTMLAnchorElement | null = null;
     const clickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        clickedAnchor = this;
-      });
+      .mockImplementation(() => {});
 
     const csv = "reference,date_time\nAPT-0001,2026-12-01 14:00";
     const { calls } = installFetch((call) => {
@@ -170,7 +167,8 @@ describe("exportPrivacy", () => {
     expect(objectUrlSpy).toHaveBeenCalledWith(expect.any(Blob));
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(revokeSpy).toHaveBeenCalledWith("blob:mock-url");
-    expect(clickedAnchor?.getAttribute("download")).toBe("customer-data.csv");
-    expect(clickedAnchor?.getAttribute("href")).toBe("blob:mock-url");
+    const clickedAnchor = clickSpy.mock.contexts[0] as HTMLAnchorElement;
+    expect(clickedAnchor.getAttribute("download")).toBe("customer-data.csv");
+    expect(clickedAnchor.getAttribute("href")).toBe("blob:mock-url");
   });
 });
