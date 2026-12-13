@@ -439,26 +439,31 @@ def test_fail_expired_reminders_counts_and_flips_pending_past_start(applied_migr
     now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
     # Will flip: Booked + Pending + non-none and already started.
     _insert_reminder_row(applied_migrations, "APT-0001", now - timedelta(minutes=10))
-    # Excluded: "none", already Sent, Cancelled, or still future.
+    # Excluded: "none", already Sent, Cancelled, or still future. Each Booked seed row
+    # keeps its own non-overlapping 30-minute slot (INV-1 exclusion constraint).
     _insert_reminder_row(
         applied_migrations,
         "APT-0002",
-        now - timedelta(minutes=40),
+        now - timedelta(hours=1),
         reminder_choice="none",
     )
     _insert_reminder_row(
         applied_migrations,
         "APT-0003",
-        now - timedelta(hours=1),
+        now - timedelta(hours=2),
         reminder_status="Sent",
     )
     _insert_reminder_row(
         applied_migrations,
         "APT-0004",
-        now - timedelta(hours=2),
+        now - timedelta(hours=3),
         status="Cancelled",
     )
-    _insert_reminder_row(applied_migrations, "APT-0005", now + timedelta(hours=1))
+    _insert_reminder_row(
+        applied_migrations,
+        "APT-0005",
+        now + timedelta(hours=1),
+    )
 
     with sa.create_engine(applied_migrations).connect() as conn:
         with conn.begin():
