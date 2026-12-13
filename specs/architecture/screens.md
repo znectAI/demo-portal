@@ -54,26 +54,41 @@ slot goes back to P1.
 
 Drawn at the narrowest supported width (360 px, NFR-6); wider screens centre the same column at
 up to 640 px. `[ ]` is a button, `( )` a radio option, `[____]` a field, `>` a link. These fix
-content, order and states, not the visual style. On every screen that calls the backend, an
-unexpected error shows EX-WEB-21's message with its reference (P-ADR-007); error messages other
-than field messages end with that reference.
+content, order and states, not the visual style. Visual style is decided by ADR-004: the customer
+booking screens (P1–P4) use the look of `docs/ui-kit/booking.css` (trimmed to the rules used,
+fallback font stacks only, nothing loaded off-site), and the owner and privacy screens reuse its
+colours in a centred card. On every screen that calls the backend, an unexpected error shows
+EX-WEB-21's message with its reference (P-ADR-007); error messages other than field messages end
+with that reference.
 
 **P1 Pick a time** — the first screen a customer sees.
 
 ```text
-┌──────────────────────────────────┐
-│ Book an appointment              │
-│ 30-minute appointment            │
-│ Times shown in Eastern time      │
-├──────────────────────────────────┤
-│ Tuesday 1 December               │
-│ [09:00] [09:30] [10:00] [10:30]  │
-│ [11:00] [14:00] [14:30]          │
-│ Wednesday 2 December             │
-│ [09:00] [09:30] [13:00]          │
-│ ...           (30 days, by day)  │
-│ [ Show more days ]               │
-└──────────────────────────────────┘
+┌─────────────────────────────────────┐
+│ ▒ Header band (dark, rounded) ▒     │
+│ Book an appointment                 │
+│ ① Time — ② Details — ③ Confirm      │
+├─────────────────────────────────────┤
+│ ┌ Card ──────────────────────────┐  │
+│ │ ‹  December 2026            ›  │  │
+│ │ Mo Tu We Th Fr Sa Su           │  │
+│ │        1  2  3  4  5  6        │  │
+│ │  7  8  9 10 11 12 13           │  │
+│ │  …   (days with open times     │  │
+│ │       show a dot)              │  │
+│ │                                │  │
+│ │  Tuesday 1 December            │  │
+│ │  [09:00] [09:30] [10:00]       │  │
+│ │  [10:30] [11:00] [14:00]       │  │
+│ │  [14:30]                       │  │
+│ │  (times sit beside the         │  │
+│ │  calendar; below it on a       │  │
+│ │  phone)                        │  │
+│ │  Days with a dot have open     │  │
+│ │  times.                        │  │
+│ │                   [ Continue ] │  │
+│ └────────────────────────────────┘  │
+└─────────────────────────────────────┘
 States
 - loading: "Finding free times…"
 - no slots (EX-WEB-5):
@@ -81,59 +96,89 @@ States
    30 days. Please call 01234 567890."
 - returned from P3, slot taken (EX-WEB-8):
   banner "This time was just booked,
-  please pick another." above the list
+  please pick another." above the card
+- each day button's accessible name is
+  "<day>, <n> times open" or "<day>, no
+  times"; days without open times are
+  disabled. The dot is never the only
+  sign: the name says it and the hint
+  "Days with a dot have open times."
+- the calendar is keyboard-usable: the
+  month prev/next and every day are
+  buttons, Enter/Space picks a day, and
+  a day's times appear next to/below the
+  calendar; Continue stays disabled until
+  a time is chosen.
 ```
 
 **P2 Your details**
 
 ```text
-┌──────────────────────────────────┐
-│ < Change time                    │
-│ Tuesday 1 December, 09:00        │
-├──────────────────────────────────┤
-│ Name *                           │
-│ [______________________________] │
-│ Email *                          │
-│ [______________________________] │
-│ Phone (optional)                 │
-│ [______________________________] │
-│ Note (optional)          0 / 500 │
-│ [______________________________] │
-│ [______________________________] │
-│ Reminder email                   │
-│ (•) 15 minutes before            │
-│ ( ) 1 hour before                │
-│ ( ) 24 hours before              │
-│ ( ) No reminder                  │
-│                                  │
-│ We use your details only for     │
-│ this appointment.                │
-│ > Privacy notice                 │
-│ [         Continue          ]    │
-└──────────────────────────────────┘
+┌─────────────────────────────────────┐
+│ ▒ Header band ▒                     │
+│ Your details                        │
+│ ① Time — ② Details — ③ Confirm      │
+├─────────────────────────────────────┤
+│ ┌ Card ────────────────────────┐    │
+│ │ < Change time                │    │
+│ │ Name *                       │    │
+│ │ [__________________________] │    │
+│ │ Email *                      │    │
+│ │ [__________________________] │    │
+│ │ Phone (optional)             │    │
+│ │ [__________________________] │    │
+│ │ Note (optional)     0 / 500  │    │
+│ │ [__________________________] │    │
+│ │ Reminder email               │    │
+│ │ (•) 15 minutes before        │    │
+│ │ ( ) 1 hour before            │    │
+│ │ ( ) 24 hours before          │    │
+│ │ ( ) No reminder              │    │
+│ │ We use your details only for │    │
+│ │ this appointment.            │    │
+│ │ > Privacy notice             │    │
+│ │ [ Back ]      [ Continue ]   │    │
+│ └───────────────────────────────┘    │
+│ ┌ Your appointment (summary card) ┐  │
+│ │ Tuesday 1 December, 09:00       │  │
+│ │ Reminder: 15 minutes before     │  │
+│ └─────────────────────────────────┘  │
+└─────────────────────────────────────┘
 States
 - field error (EX-WEB-6): the message
   under the field, the field marked
   invalid, focus moved to the first one
 ```
 
+The line with the chosen time is a **summary card** ("Your appointment") that shows the slot
+label (EX-WEB-7 `slotLabel`) and the chosen reminder; it sits beside the form on wide screens and
+stacks on a phone.
+
 **P3 Check and confirm**
 
 ```text
-┌──────────────────────────────────┐
-│ Check your appointment           │
-├──────────────────────────────────┤
-│ When    Tuesday 1 December, 09:00│
-│ Name     A. Customer             │
-│ Email    customer@example.com    │
-│ Phone    01234 567890            │
-│ Note     —                       │
-│ Reminder 15 minutes before       │
-│ > Edit details                   │
-│                                  │
-│ (invisible CAPTCHA runs here)    │
-│ [          Confirm          ]    │
-└──────────────────────────────────┘
+┌─────────────────────────────────────┐
+│ ▒ Header band ▒                     │
+│ Check and confirm                   │
+│ ① Time — ② Details — ③ Confirm      │
+├─────────────────────────────────────┤
+│ ┌ Card ────────────────────────┐    │
+│ │ When    Tuesday 1 December,  │    │
+│ │         09:00                │    │
+│ │ Name    A. Customer          │    │
+│ │ Email   customer@example.com │    │
+│ │ Phone   01234 567890         │    │
+│ │ Note    —                    │    │
+│ │ Reminder 15 minutes before   │    │
+│ │ > Edit details               │    │
+│ │ (invisible CAPTCHA runs here)│    │
+│ │ [ Edit details ] [ Confirm ] │    │
+│ └───────────────────────────────┘    │
+│ ┌ Your appointment (summary card) ┐  │
+│ │ Tuesday 1 December, 09:00       │  │
+│ │ Reminder: 15 minutes before     │  │
+│ └─────────────────────────────────┘  │
+└─────────────────────────────────────┘
 States
 - confirming: button disabled,
   "Booking…"
@@ -148,18 +193,22 @@ States
 **P4 Booked**
 
 ```text
-┌──────────────────────────────────┐
-│ ✓ You're booked                  │
-├──────────────────────────────────┤
-│ Tuesday 1 December, 09:00        │
-│ Reference APT-0001               │
-│                                  │
-│ A confirmation email is on its   │
-│ way to customer@example.com.     │
-│                                  │
-│ To cancel or change, please call │
-│ 01234 567890                     │
-└──────────────────────────────────┘
+┌─────────────────────────────────────┐
+│ ▒ Header band ▒                     │
+│ ✓ You're booked                     │
+├─────────────────────────────────────┤
+│ ┌ Card ────────────────────────┐    │
+│ │ Tuesday 1 December, 09:00     │    │
+│ │ Reference APT-0001            │    │
+│ │                               │    │
+│ │ A confirmation email is on    │    │
+│ │ its way to customer@example.  │    │
+│ │ com.                          │    │
+│ │                               │    │
+│ │ To cancel or change, please   │    │
+│ │ call 01234 567890             │    │
+│ └───────────────────────────────┘    │
+└─────────────────────────────────────┘
 ```
 
 **P5 Privacy notice** — a fixed page; the wording comes from the business (see Assumptions).
@@ -290,8 +339,13 @@ States
 - Field errors are text under the field, linked with `aria-describedby`; on submit, focus moves to
   the first field with an error. Page-level messages (slot taken, limit, locked) are in a
   `role="alert"` region.
-- Slot buttons are real buttons with an accessible name ("Tuesday 1 December, 09:00"); the time
-  list is grouped under a heading per day.
+- Calendar days and time buttons are real `<button>`s with accessible names: a day is
+  "<day>, <n> times open" (or "<day>, no times"), a time is "<day>, HH:MM". Days with no open
+  times are disabled. The dot is never the only sign that a day has times: the button's name
+  states it, and the hint under the calendar ("Days with a dot have open times.") repeats it.
+- The calendar works by keyboard: the month prev/next and every day are buttons; Tab or the arrow
+  keys reach them and Enter or Space picks a day, whose times then appear next to or below the
+  calendar.
 - Touch targets are at least 44 × 44 px; nothing scrolls sideways at 360 px; text contrast is at
   least 4.5:1.
 - The invisible CAPTCHA must fall back to an accessible challenge.
