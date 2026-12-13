@@ -24,7 +24,7 @@ from app.canonical import (
 from app.repository import tables
 from app.repository.appointments import insert_appointment, mark_google_synced
 from app.service import slot_list
-from app.service.busy_cache import BusyInterval, busy_cache
+from app.service.busy_cache import BusyInterval, BusyTimeCache
 from app.service.event_status import (
     EventDeleted,
     EventPresent,
@@ -51,14 +51,16 @@ _SETTINGS = {
 @pytest.fixture(autouse=True)
 def _clean(applied_migrations):
     """Empty the appointment table, seed the slot-list settings and clear the busy cache."""
-    busy_cache.clear()
     with sa.create_engine(applied_migrations).connect() as conn:
         with conn.begin():
+            conn.execute(sa.delete(tables.busy_cache))
             conn.execute(sa.delete(tables.appointments))
             conn.execute(sa.delete(tables.settings))
             conn.execute(sa.insert(tables.settings).values(**_SETTINGS))
     yield
-    busy_cache.clear()
+    with sa.create_engine(applied_migrations).connect() as conn:
+        with conn.begin():
+            conn.execute(sa.delete(tables.busy_cache))
 
 
 def _seed_synced(
@@ -157,7 +159,9 @@ def test_moved_event_cancels_and_busies_new_time(applied_migrations):
 
     assert result == EventStatusPoll(checked=1, deleted=0, moved=1, errors=0)
     assert _load(applied_migrations, "APT-0001")["status"] == "Cancelled"
-    assert busy_cache.get(NOW) == [BusyInterval(start=new_start, end=new_end)]
+    assert BusyTimeCache(applied_migrations).get(NOW) == [
+        BusyInterval(start=new_start, end=new_end)
+    ]
 
 
 @pytest.mark.req("UC-006.AC1")
@@ -198,7 +202,8 @@ def test_unchanged_event_stays_booked(applied_migrations):
 
     assert result == EventStatusPoll(checked=1, deleted=0, moved=0, errors=0)
     assert _load(applied_migrations, "APT-0001")["status"] == "Booked"
-    assert busy_cache.get(NOW) is None  # no cache write for an unchanged event
+    # No cache write for an unchanged event.
+    assert BusyTimeCache(applied_migrations).get(NOW) is None
 
 
 @pytest.mark.req("P7")
@@ -209,7 +214,7 @@ def test_unavailable_item_is_skipped_and_counted_error(applied_migrations):
 
     assert result == EventStatusPoll(checked=1, deleted=0, moved=0, errors=1)
     assert _load(applied_migrations, "APT-0001")["status"] == "Booked"
-    assert busy_cache.get(NOW) is None
+    assert BusyTimeCache(applied_migrations).get(NOW) is None
 
 
 @pytest.mark.req("P7")
@@ -224,3 +229,29 @@ def test_unavailable_item_does_not_stop_the_rest(applied_migrations):
     # The unavailable item is untouched; the deleted one still cancels.
     assert _load(applied_migrations, "APT-0001")["status"] == "Booked"
     assert _load(applied_migrations, "APT-0002")["status"] == "Cancelled"
+
+
+@pytest.mark.req("UC-001.AC4")
+def test_moved_event_append_visible_to_separate_instance_and_drops_slot(applied_migrations):
+    _seed_synced(applied_migrations, "APT-0001", BOOKED_START, "event-1")
+    new_start = BOOKED_START + timedelta(hours=1)
+    new_end = new_start + timedelta(minutes=30)
+
+    # The moved-to slot is currently offered.
+    assert new_start in _slot_starts(applied_migrations)
+
+    result = poll(
+        applied_migrations,
+        lambda event_id: EventPresent(start=new_start, end=new_end),
+        NOW,
+    )
+
+    assert result == EventStatusPoll(checked=1, deleted=0, moved=1, errors=0)
+    # The append lands in the shared database cache, readable by a separate instance...
+    assert BusyTimeCache(applied_migrations).get(NOW) == [
+        BusyInterval(start=new_start, end=new_end)
+    ]
+    # ...and the slot list given that cache drops the moved-to slot (UC-001.AC4).
+    busy = BusyTimeCache(applied_migrations).get(NOW) or []
+    starts = {s.start_time for s in slot_list.list_slots(applied_migrations, NOW_LOCAL_08, busy)}
+    assert new_start not in starts

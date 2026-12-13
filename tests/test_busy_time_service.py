@@ -25,7 +25,7 @@ from app.canonical import (
 from app.repository import tables
 from app.repository.appointments import insert_appointment
 from app.service import busy_time
-from app.service.busy_cache import BusyInterval, busy_cache
+from app.service.busy_cache import BusyInterval, BusyTimeCache
 
 # A Friday afternoon (EX-WEB-4's "Friday 4 December"), all instants aware UTC.
 FRIDAY_14 = datetime(2026, 12, 4, 14, 0, tzinfo=UTC)
@@ -82,11 +82,15 @@ def _count(url: str, table) -> int:
 
 
 @pytest.fixture(autouse=True)
-def _clean_busy_cache():
-    """The busy cache is a shared singleton; leave it empty on both sides of each test."""
-    busy_cache.clear()
+def _clean_busy_cache(applied_migrations):
+    """The busy cache is a shared table; leave it empty on both sides of each test."""
+    with sa.create_engine(applied_migrations).connect() as conn:
+        with conn.begin():
+            conn.execute(sa.delete(tables.busy_cache))
     yield
-    busy_cache.clear()
+    with sa.create_engine(applied_migrations).connect() as conn:
+        with conn.begin():
+            conn.execute(sa.delete(tables.busy_cache))
 
 
 @pytest.fixture(autouse=True)
@@ -211,8 +215,11 @@ def test_poll_flags_overlapped_appointments_and_sends_no_email(applied_migration
     assert _count(applied_migrations, tables.email_log) == 0
     assert _count(applied_migrations, tables.outbox) == 0
 
-    # The fresh intervals were cached under ``now``.
-    assert busy_cache.get(NOW) == [BusyInterval(FRIDAY_14, FRIDAY_14 + timedelta(hours=2))]
+    # The fresh intervals were cached under ``now`` — read back through a separate instance
+    # over the same database, so the api process sees what the poll wrote (UC-001.AC4).
+    assert BusyTimeCache(applied_migrations).get(NOW) == [
+        BusyInterval(FRIDAY_14, FRIDAY_14 + timedelta(hours=2))
+    ]
 
 
 @pytest.mark.req("UC-005.AC5")
@@ -220,7 +227,7 @@ def test_poll_flags_overlapped_appointments_and_sends_no_email(applied_migration
 def test_poll_none_reader_sets_read_failed_and_touches_nothing(applied_migrations):
     _insert(applied_migrations, _appointment("APT-0001", FRIDAY_14, event_id="e1"))
     sentinel = [BusyInterval(FRIDAY_14, FRIDAY_14 + timedelta(hours=1))]
-    busy_cache.put(sentinel, NOW)
+    BusyTimeCache(applied_migrations).put(sentinel, NOW)
 
     def reader(time_min: datetime, time_max: datetime) -> None:
         return None
@@ -229,6 +236,21 @@ def test_poll_none_reader_sets_read_failed_and_touches_nothing(applied_migration
 
     assert result == busy_time.BusyTimePoll(read_failed=True, checked=1, flagged=0)
     # R-INT-7: a failed read keeps the existing cache value and its stamp.
-    assert busy_cache.get(NOW) == sentinel
+    assert BusyTimeCache(applied_migrations).get(NOW) == sentinel
     # No flag is written.
     assert _row(applied_migrations, "APT-0001")["flagged"] is False
+
+
+@pytest.mark.req("UC-001.AC4")
+def test_poll_written_intervals_visible_to_a_separate_cache_instance(applied_migrations):
+    # The poll writes through its own instance; a brand-new instance over the same
+    # database (the api process) reads the same intervals with no shared memory.
+    span = BusyInterval(FRIDAY_14, FRIDAY_14 + timedelta(hours=2))
+
+    def reader(time_min: datetime, time_max: datetime) -> list[BusyInterval]:
+        return [span]
+
+    result = busy_time.poll(applied_migrations, reader, NOW)
+
+    assert result == busy_time.BusyTimePoll(read_failed=False, checked=0, flagged=0)
+    assert BusyTimeCache(applied_migrations).get(NOW) == [span]

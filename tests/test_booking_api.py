@@ -26,7 +26,8 @@ from app.integrations.google_calendar import BusyInterval
 from app.jobs import outbox as jobs
 from app.main import create_app
 from app.repository import tables
-from app.service.busy_cache import busy_cache
+from app.service.busy_cache import BusyInterval as CacheBusyInterval
+from app.service.busy_cache import BusyTimeCache
 from app.service.secret_crypto import encrypt_secret
 
 _PHONE = "01234 567890"
@@ -50,10 +51,10 @@ _DEFAULT_SETTINGS = {
 
 @pytest.fixture(autouse=True)
 def _clean(applied_migrations):
-    busy_cache.clear()
     booking_rate_limiter.clear()
     with sa.create_engine(applied_migrations).connect() as conn:
         with conn.begin():
+            conn.execute(sa.delete(tables.busy_cache))
             conn.execute(sa.delete(tables.outbox))
             conn.execute(sa.delete(tables.email_log))
             conn.execute(sa.delete(tables.appointments))
@@ -61,7 +62,6 @@ def _clean(applied_migrations):
             conn.execute(sa.delete(tables.settings))
             conn.execute(sa.insert(tables.settings).values(**_DEFAULT_SETTINGS))
     yield
-    busy_cache.clear()
     booking_rate_limiter.clear()
 
 
@@ -298,6 +298,36 @@ def test_connected_recheck_failure_falls_back_to_cache(applied_migrations, monke
         response = client.post("/ui/api/bookings", json=_payload())
 
     assert response.status_code == 201
+
+
+@pytest.mark.req("UC-001.AC9")
+def test_confirm_falls_back_to_database_cached_busy_from_separate_instance(
+    applied_migrations, monkeypatch
+):
+    # The scheduler process writes the owner's busy span through its own cache instance;
+    # Confirm (the api process) must read that same database-backed value when its Google
+    # re-check is unavailable, and refuse the busy slot exactly as a live re-check would.
+    slot = _slot_start()
+    client, settings = _make_client(applied_migrations)
+    _connect_google(applied_migrations, settings)
+
+    monkeypatch.setattr(gcal, "recheck_access_token", lambda **kw: _BEARER)
+
+    def slow_freebusy(**kw):
+        raise senders.TemporaryFailure("freebusy check exceeded 3 seconds")
+
+    monkeypatch.setattr(gcal, "freebusy", slow_freebusy)
+
+    now = datetime.now(UTC)
+    BusyTimeCache(applied_migrations).put(
+        [CacheBusyInterval(slot, slot + timedelta(minutes=30))], now
+    )
+
+    with client:
+        response = client.post("/ui/api/bookings", json=_payload(slot=slot))
+
+    assert response.status_code == 409
+    assert response.json()["error"]["kind"] == "slotTaken"
 
 
 @pytest.mark.req("UC-001.AC9")

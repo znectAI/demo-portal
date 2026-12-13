@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from app.repository import tables
-from app.service.busy_cache import BusyInterval, busy_cache
+from app.service.busy_cache import BusyInterval, BusyTimeCache
 
 _PHONE = "01234 567890"
 _EMPTY_MESSAGE = "There are no free times in the next 30 days."
@@ -49,10 +49,14 @@ def _client(url: str) -> TestClient:
 
 
 @pytest.fixture(autouse=True)
-def _clean_busy_cache():
-    busy_cache.clear()
+def _clean_busy_cache(applied_migrations):
+    with sa.create_engine(applied_migrations).connect() as conn:
+        with conn.begin():
+            conn.execute(sa.delete(tables.busy_cache))
     yield
-    busy_cache.clear()
+    with sa.create_engine(applied_migrations).connect() as conn:
+        with conn.begin():
+            conn.execute(sa.delete(tables.busy_cache))
 
 
 @pytest.mark.req("EX-WEB-1")
@@ -84,7 +88,9 @@ def test_slots_returns_200_with_mapped_days(applied_migrations):
 def test_slots_empty_returns_no_slots_view(applied_migrations):
     _seed_settings(applied_migrations)
     now = datetime.now(UTC)
-    busy_cache.put([BusyInterval(now - timedelta(days=1), now + timedelta(days=31))], now)
+    BusyTimeCache(applied_migrations).put(
+        [BusyInterval(now - timedelta(days=1), now + timedelta(days=31))], now
+    )
 
     with _client(applied_migrations) as client:
         response = client.get("/ui/api/slots")
@@ -94,6 +100,38 @@ def test_slots_empty_returns_no_slots_view(applied_migrations):
         "days": [],
         "noSlots": {"message": _EMPTY_MESSAGE, "businessPhone": _PHONE},
     }
+
+
+@pytest.mark.req("UC-001.AC4")
+def test_slots_filters_owner_busy_times_written_by_another_instance(applied_migrations):
+    _seed_settings(applied_migrations)
+
+    with _client(applied_migrations) as client:
+        offered_before = {
+            slot["start"]
+            for day in client.get("/ui/api/slots").json()["days"]
+            for slot in day["slots"]
+        }
+    assert offered_before
+    target = sorted(offered_before)[1]  # an offered half-hour slot, kept away from the window edge
+
+    start = datetime.fromisoformat(target.replace("Z", "+00:00"))
+    now = datetime.now(UTC)
+    # The scheduler process wrote the owner's busy span through its own cache instance.
+    BusyTimeCache(applied_migrations).put(
+        [BusyInterval(start, start + timedelta(minutes=30))], now
+    )
+
+    with _client(applied_migrations) as client:
+        offered_after = {
+            slot["start"]
+            for day in client.get("/ui/api/slots").json()["days"]
+            for slot in day["slots"]
+        }
+
+    # The overlapping slot drops; the rest of the grid is still offered.
+    assert target not in offered_after
+    assert offered_after == offered_before - {target}
 
 
 def test_slots_missing_settings_returns_500(applied_migrations):
