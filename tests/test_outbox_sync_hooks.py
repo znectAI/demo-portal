@@ -67,6 +67,31 @@ class _RaiseSender:
         raise self._failure(self._message)
 
 
+class _RevokeSender:
+    """A sender that raises ``senders.GrantRevoked`` (S-025)."""
+
+    def send(self, *, payload, idempotency_key, trace_id):
+        raise senders.GrantRevoked("revoked grant")
+
+
+class _RevokeRecordingHandler:
+    """Records the revocation hook and any normal retry/fail hooks around it."""
+
+    def __init__(self) -> None:
+        self.revoked: list[tuple] = []
+        self.retries: list[tuple] = []
+        self.failed: list[tuple] = []
+
+    def on_revoked(self, row, now) -> None:
+        self.revoked.append((row, now, current_trace_id()))
+
+    def on_retry(self, row, now) -> None:
+        self.retries.append((row, now))
+
+    def on_failed(self, row) -> None:
+        self.failed.append((row, current_trace_id()))
+
+
 @pytest.fixture(autouse=True)
 def _clean_outbox(applied_migrations):
     with sa.create_engine(applied_migrations).connect() as conn:
@@ -117,6 +142,13 @@ def test_sync_handler_protocol_shape():
     members = set(dir(jobs.SyncHandler))
     members.update(getattr(jobs.SyncHandler, "__annotations__", {}))
     assert {"on_sent", "on_retry", "on_failed"} <= members
+
+
+def test_sync_handler_protocol_exposes_on_revoked():
+    """S-025: the protocol gains the revocation hook alongside the existing three."""
+    members = set(dir(jobs.SyncHandler))
+    members.update(getattr(jobs.SyncHandler, "__annotations__", {}))
+    assert "on_revoked" in members
 
 
 @pytest.mark.req("P-ADR-004")
@@ -247,3 +279,37 @@ def test_sync_handler_sees_restored_row_trace_id(applied_migrations):
     row, _, context_trace = handler.sent[0]
     assert row.trace_id == TRACE_SYNC
     assert context_trace == TRACE_SYNC
+
+
+@pytest.mark.req("P-ADR-004")
+@pytest.mark.req("UC-004.AC2")
+def test_on_revoked_invoked_on_grant_revoked_then_normal_retry(applied_migrations):
+    """S-025: GrantRevoked calls on_revoked, then the ordinary retry path (no parking)."""
+    sender = _RevokeSender()
+    handler = _RevokeRecordingHandler()
+    jobs.register_sender("sync-revoked", sender)
+    jobs.register_sync("sync-revoked", handler)
+    row_id = _insert(
+        applied_migrations,
+        channel="sync-revoked",
+        idempotency_key="APT-0001",
+        now=NOW,
+        trace_id=TRACE_SYNC,
+        retry=repo.RetryPolicy(max_attempts=10),
+    )
+
+    jobs.run(applied_migrations, NOW, limit=100)
+
+    assert len(handler.revoked) == 1
+    row, now, context_trace = handler.revoked[0]
+    assert row.idempotency_key == "APT-0001"
+    assert now == NOW
+    assert context_trace == TRACE_SYNC
+
+    # The ordinary retry path still runs (on_retry fires) and no failure is recorded yet.
+    assert len(handler.retries) == 1
+    assert handler.failed == []
+
+    stored = _load(applied_migrations, row_id)
+    assert stored["status"] == "pending"
+    assert stored["attempts"] == 1  # never parked, never failed on the first attempt

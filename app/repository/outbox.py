@@ -215,3 +215,25 @@ def mark_failed(database_url: str, row_id: int, *, last_error: str) -> None:
         status=OutboxStatus.FAILED.value,
         last_error=last_error,
     )
+
+
+def re_enqueue_pending(database_url: str, channel: str, now: datetime) -> int:
+    """Reset every still-``pending`` row on ``channel`` to due-now; return the count.
+
+    After the owner reconnects (S-014/S-025) the pending ``google_calendar`` rows are
+    re-due immediately so the sync handler creates their events on the next drain:
+    ``next_attempt_at = now``, ``attempts = 0``, ``last_error = NULL``. Only ``pending``
+    rows are touched — a row that already exhausted its window stays ``failed``.
+    """
+    stmt = (
+        sa.update(tables.outbox)
+        .where(
+            _pending_only(),
+            tables.outbox.c.channel == channel,
+        )
+        .values(next_attempt_at=now, attempts=0, last_error=None)
+    )
+    with engine(database_url).connect() as conn:
+        with conn.begin():
+            result = conn.execute(stmt)
+    return result.rowcount

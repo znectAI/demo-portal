@@ -126,14 +126,42 @@ def _token_set(body: Mapping[str, Any]) -> TokenSet:
     )
 
 
-def _exchange(*, client: httpx.Client, data: Mapping[str, str]) -> TokenSet:
-    response = _call(
-        client,
-        "POST",
-        GOOGLE_OAUTH_TOKEN_URL,
-        context="Google OAuth token exchange",
-        data=data,
-    )
+def _exchange(
+    *,
+    client: httpx.Client,
+    data: Mapping[str, str],
+    revoked_on_invalid_grant: bool = False,
+) -> TokenSet:
+    """POST the token endpoint and map the answer onto the sender contract.
+
+    ``revoked_on_invalid_grant`` is set only by the refresh path: a 400 whose JSON body
+    carries ``error == "invalid_grant"`` means Google rejected the stored refresh token
+    as revoked or expired, so that path raises ``GrantRevoked`` before the standard 4xx
+    mapping. The code-exchange path leaves it ``False`` — a stale connect link raises
+    ``PermanentFailure`` like any other rejected 4xx, never ``GrantRevoked``.
+    """
+    try:
+        response = client.request("POST", GOOGLE_OAUTH_TOKEN_URL, data=data)
+    except httpx.RequestError as exc:
+        raise senders.TemporaryFailure(f"Google OAuth token exchange: {exc}") from exc
+
+    if revoked_on_invalid_grant and response.status_code == 400:
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        if body.get("error") == "invalid_grant":
+            raise senders.GrantRevoked(
+                "Google OAuth refresh token was rejected as revoked or expired"
+            )
+    if response.status_code == 429:
+        raise senders.TemporaryFailure("Google OAuth token exchange rate limited: HTTP 429")
+    if response.is_client_error:
+        raise senders.PermanentFailure(f"Google OAuth token exchange: HTTP {response.status_code}")
+    if not response.is_success:
+        raise senders.TemporaryFailure(
+            f"Google OAuth token exchange unavailable: HTTP {response.status_code}"
+        )
     return _token_set(response.json())
 
 
@@ -203,6 +231,7 @@ def refresh_access_token(
                 "client_id": client_id,
                 "client_secret": client_secret,
             },
+            revoked_on_invalid_grant=True,
         )
 
 

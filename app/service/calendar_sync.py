@@ -24,6 +24,7 @@ from app.mapping.email_service import GoogleSyncAlertStage, to_google_sync_alert
 from app.repository import appointments, db
 from app.repository import outbox as outbox_repo
 from app.repository import settings as settings_repo
+from app.service.google_connection import mark_revoked
 
 # The alert email rides the normal email outbox channel (S-005), sent on the next drain.
 _EMAIL_CHANNEL = "email"
@@ -69,6 +70,16 @@ class CalendarSyncHandler:
             trace_id=row.trace_id,
             now=datetime.now(UTC),
         )
+
+    def on_revoked(self, row: outbox_repo.OutboxRow, now: datetime) -> None:
+        """Mark the connection revoked and enqueue the owner's one reconnect alert.
+
+        S-025: the detecting row is then retried normally by the dispatcher; this hook
+        only latches the revocation (once per episode) and alerts the owner. It is
+        idempotent across the row's retries — the repository transition guard makes a
+        second call a no-op.
+        """
+        mark_revoked(self._database_url, now=now, trace_id=row.trace_id)
 
     def _enqueue_alert(
         self,

@@ -19,6 +19,7 @@ import sqlalchemy as sa
 from app.canonical import (
     Appointment,
     AppointmentStatus,
+    GoogleConnectionStatus,
     GoogleSyncStatus,
     ReminderChoice,
     ReminderStatus,
@@ -27,6 +28,8 @@ from app.integrations import senders
 from app.integrations.google_calendar import GOOGLE_CALENDAR_CHANNEL
 from app.jobs import outbox as jobs
 from app.mapping.google_calendar import to_google_event
+from app.observability import new_trace
+from app.repository import google_connection as google_connection_repo
 from app.repository import outbox as repo
 from app.repository import tables
 from app.repository.appointments import insert_appointment
@@ -281,3 +284,52 @@ def test_recovery_creates_no_duplicate(applied_migrations):
     google_rows = _channel_rows(applied_migrations, GOOGLE_CALENDAR_CHANNEL)
     assert len(google_rows) == 1
     assert google_rows[0]["status"] == "sent"
+
+
+# --------------------------------------------------------------------------- S-025 S3: on_revoked
+
+
+def _seed_connected_google(url: str) -> None:
+    with sa.create_engine(url).connect() as conn:
+        with conn.begin():
+            conn.execute(sa.delete(tables.google_connection))
+            google_connection_repo.upsert_google_connection(
+                conn,
+                calendar_id="primary",
+                oauth_refresh_token="opaque-oauth-value",
+                connection_status=GoogleConnectionStatus.CONNECTED,
+            )
+
+
+def _google_connection_status(url: str) -> str:
+    with sa.create_engine(url).connect() as conn:
+        return conn.execute(sa.select(tables.google_connection.c.connection_status)).scalar_one()
+
+
+@pytest.mark.req("UC-004.AC2")
+def test_grant_revoked_marks_connection_and_enqueues_one_alert(applied_migrations):
+    _seed_appointment(applied_migrations)
+    _seed_connected_google(applied_migrations)
+    _register(applied_migrations, [senders.GrantRevoked])
+    new_trace(TRACE_ID)
+    _insert_google_row(applied_migrations)
+
+    jobs.run(applied_migrations, NOW, limit=100)
+
+    assert _google_connection_status(applied_migrations) == "revoked"
+
+    email_rows = _channel_rows(applied_migrations, "email")
+    assert [row["idempotency_key"] for row in email_rows] == [f"alert:google-connection:{TRACE_ID}"]
+    assert email_rows[0]["payload"]["recipient"] == OWNER_EMAIL
+    assert email_rows[0]["payload"]["type"] == "alert"
+    assert email_rows[0]["payload"]["email"]["subject"] == "Reconnect your Google Calendar"
+
+    # The detecting row retries normally: still pending, attempts advanced, never failed.
+    google_rows = _channel_rows(applied_migrations, GOOGLE_CALENDAR_CHANNEL)
+    assert google_rows[0]["status"] == "pending"
+    assert google_rows[0]["attempts"] == 1
+
+    # Only the connection is marked; the appointment stays Pending through the retry.
+    stored = _load_appointment(applied_migrations)
+    assert stored["google_sync_status"] == "Pending"
+    assert stored["google_event_id"] is None

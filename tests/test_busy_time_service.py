@@ -94,6 +94,9 @@ def _clean_appointments(applied_migrations):
     with sa.create_engine(applied_migrations).connect() as conn:
         with conn.begin():
             conn.execute(sa.delete(tables.appointments))
+            # The poll service writes no outbox rows (C-4); clean any other test's rows so
+            # the "sends no email" assertion is not polluted by cross-test leakage.
+            conn.execute(sa.delete(tables.outbox))
     yield
 
 

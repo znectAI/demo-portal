@@ -25,6 +25,7 @@ from app.canonical import (
     ReminderStatus,
 )
 from app.config import Settings
+from app.integrations import senders
 from app.integrations.google_calendar import BusyInterval as IntegrationBusyInterval
 from app.integrations.google_calendar import TokenSet
 from app.jobs import busy_time, wiring
@@ -94,6 +95,29 @@ def _flagged(url: str, reference: str) -> bool:
                 tables.appointments.c.reference == reference
             )
         ).scalar_one()
+
+
+def _seed_connected_and_settings(url: str) -> None:
+    """Seed a connected connection and a settings row with the owner notification email."""
+    with sa.create_engine(url).connect() as conn:
+        with conn.begin():
+            conn.execute(sa.delete(tables.outbox))
+            conn.execute(
+                sa.insert(tables.google_connection).values(
+                    calendar_id="primary",
+                    oauth_refresh_token="opaque-oauth-value",
+                    connection_status="connected",
+                )
+            )
+            conn.execute(
+                sa.insert(tables.settings).values(
+                    business_timezone="Europe/Amsterdam",
+                    slot_length_minutes=30,
+                    business_phone="01234 567890",
+                    business_address="1 Main Street",
+                    owner_notification_email="owner@example.com",
+                )
+            )
 
 
 # --------------------------------------------------------------------------- reader factory
@@ -245,3 +269,47 @@ def test_run_flags_affected_appointments_through_the_registered_factory(applied_
     assert (result.read_failed, result.checked, result.flagged) == (False, 2, 2)
     assert _flagged(applied_migrations, "APT-0001") is True
     assert _flagged(applied_migrations, "APT-0002") is True
+
+
+# --------------------------------------------------------------------------- S-025 S4
+
+
+@pytest.mark.req("UC-004.AC2")
+def test_make_busy_reader_factory_detects_grant_revoked(applied_migrations, monkeypatch):
+    _seed_connected_and_settings(applied_migrations)
+
+    monkeypatch.setattr(
+        busy_time,
+        "load_google_credentials",
+        lambda database_url, encryption_key: GoogleCalendarCredentials(
+            calendar_id="primary", refresh_token=_REFRESH
+        ),
+    )
+
+    def revoked_refresh(**kwargs):
+        raise senders.GrantRevoked("invalid_grant")
+
+    monkeypatch.setattr(busy_time, "refresh_access_token", revoked_refresh)
+
+    factory = busy_time.make_busy_reader_factory(
+        database_url=applied_migrations,
+        encryption_key=_ENC_MATERIAL,
+        client_id=_APP_ID,
+        client_secret=_APP_SHARED,
+    )
+    reader = factory()
+
+    # Degrades to the unavailable reader instead of raising out of the run.
+    assert reader(NOW, NOW + timedelta(days=30)) is None
+
+    # The connection is marked revoked and exactly one alert email is enqueued.
+    with sa.create_engine(applied_migrations).connect() as conn:
+        status = conn.execute(sa.select(tables.google_connection.c.connection_status)).scalar_one()
+        alerts = (
+            conn.execute(sa.select(tables.outbox).where(tables.outbox.c.channel == "email"))
+            .mappings()
+            .all()
+        )
+    assert status == "revoked"
+    assert len(alerts) == 1
+    assert alerts[0]["payload"]["type"] == "alert"

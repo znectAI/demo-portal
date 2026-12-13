@@ -281,6 +281,37 @@ def to_google_sync_alert_email(
     )
 
 
+def to_google_reconnect_alert_email(
+    *,
+    owner_email: str,
+    trace_id: str,
+) -> AlertEmail:
+    """Map a revoked Google grant to the owner's reconnect alert email (UC-004.AC2).
+
+    The bodies name the revoked Google Calendar connection and the trace id (X1) so the
+    owner can reconnect before the service tries to use the grant again.
+    """
+    subject = "Reconnect your Google Calendar"
+    text_body = (
+        "Your Google Calendar connection has been revoked. "
+        "Reconnect your Google Calendar to keep creating appointments and updating "
+        "your availability. "
+        f"Trace id: {trace_id}."
+    )
+    html_body = (
+        "<p>Your Google Calendar connection has been revoked.</p>"
+        "<p>Reconnect your Google Calendar to keep creating appointments and updating "
+        "your availability.</p>"
+        f"<p>Trace id: {trace_id}.</p>"
+    )
+    return AlertEmail(
+        to=owner_email,
+        subject=subject,
+        text_body=text_body,
+        html_body=html_body,
+    )
+
+
 def email_event_from_json(data: Mapping[str, Any]) -> EmailDeliveryEvent:
     """Build an ``EmailDeliveryEvent`` from the webhook's ``{"trace_id","type",...}``.
 

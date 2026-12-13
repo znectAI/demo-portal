@@ -12,6 +12,7 @@ import sqlalchemy as sa
 
 from app.canonical.enums import GoogleConnectionStatus
 from app.repository import db, tables
+from app.repository import google_connection as google_connection_repo
 from app.repository.google_connection import upsert_google_connection
 
 # Neutral placeholders: the repository stores whatever opaque (already-encrypted) value the
@@ -74,3 +75,55 @@ def test_upsert_replaces_on_conflict_leaving_one_row(applied_migrations):
     assert len(rows) == 1
     assert rows[0]["oauth_refresh_token"] == _STORED_OAUTH_B
     assert rows[0]["connection_status"] == "revoked"
+
+
+# ----------------------------------------------------------- set_status_if_connected (S-025 S1)
+
+
+@pytest.mark.req("P3")
+def test_set_status_if_connected_transitions_connected_row(applied_migrations):
+    with db.transaction(applied_migrations) as conn:
+        upsert_google_connection(
+            conn,
+            calendar_id="primary",
+            oauth_refresh_token=_STORED_OAUTH_A,
+            connection_status=GoogleConnectionStatus.CONNECTED,
+        )
+
+    with db.transaction(applied_migrations) as conn:
+        changed = google_connection_repo.set_status_if_connected(
+            conn, status=GoogleConnectionStatus.REVOKED
+        )
+
+    assert changed is True
+    assert _rows(applied_migrations)[0]["connection_status"] == "revoked"
+
+
+@pytest.mark.req("P3")
+@pytest.mark.parametrize("status", [GoogleConnectionStatus.REVOKED, GoogleConnectionStatus.EXPIRED])
+def test_set_status_if_connected_noop_when_not_connected(applied_migrations, status):
+    with db.transaction(applied_migrations) as conn:
+        upsert_google_connection(
+            conn,
+            calendar_id="primary",
+            oauth_refresh_token=_STORED_OAUTH_A,
+            connection_status=status,
+        )
+
+    with db.transaction(applied_migrations) as conn:
+        changed = google_connection_repo.set_status_if_connected(
+            conn, status=GoogleConnectionStatus.REVOKED
+        )
+
+    assert changed is False
+    assert _rows(applied_migrations)[0]["connection_status"] == status.value
+
+
+def test_set_status_if_connected_noop_when_no_row(applied_migrations):
+    with db.transaction(applied_migrations) as conn:
+        changed = google_connection_repo.set_status_if_connected(
+            conn, status=GoogleConnectionStatus.REVOKED
+        )
+
+    assert changed is False
+    assert _rows(applied_migrations) == []
