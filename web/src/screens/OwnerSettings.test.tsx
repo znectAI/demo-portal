@@ -286,18 +286,24 @@ describe("OwnerSettings", () => {
     expect(screen.getByText("Nothing to check.")).toBeInTheDocument();
   });
 
-  it("[NFR-6] the full settings screen (banner, fields, flagged count) passes the axe scan", async () => {
-    bffGetMock.mockResolvedValue(FULL_VIEW);
-    const { container } = renderSettings();
-    await waitForLoaded();
+  it(
+    "[NFR-6] the full settings screen (banner, fields, flagged count) passes the axe scan",
+    async () => {
+      bffGetMock.mockResolvedValue(FULL_VIEW);
+      const { container } = renderSettings();
+      await waitForLoaded();
 
-    // Pin the new regions first so the scan provably covers them once S-024 lands.
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(screen.getByLabelText(/address/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Appointments to check (2)", level: 2 }),
-    ).toBeInTheDocument();
+      // Pin the new regions first so the scan provably covers them once S-024 lands.
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(screen.getByLabelText(/address/i)).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "Appointments to check (2)", level: 2 }),
+      ).toBeInTheDocument();
 
-    expect(await axe(container)).toHaveNoViolations();
-  });
+      expect(await axe(container)).toHaveNoViolations();
+    },
+    // The screen renders the full IANA time-zone list (~400 options) plus every field, so
+    // jest-axe's audit takes longer than vitest's 5 s default on a contended CI runner.
+    15_000,
+  );
 });

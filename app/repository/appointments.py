@@ -9,7 +9,10 @@ returns the Booked start/end pairs within a window (for merging into the slot li
 ``count_created_between`` / ``count_created_cancelled_between`` / ``count_scheduled_between``
 are the three daily-update counts (UC-003, S1) over ``created_at`` / ``start_time``;
 ``load_synced_booked`` (S-016) lists the not-ended Synced Booked rows to poll for
-deleted/moved events, and ``mark_cancelled`` (S-016) flips only ``status``.
+deleted/moved events, and ``mark_cancelled`` (S-016) flips only ``status``;
+``claim_due_reminders`` (S-017) atomically claims due Booked+Pending+non-"none" rows,
+``mark_reminder_status`` (S-017) flips one row's ``reminder_status``, and
+``fail_expired_reminders`` (S-017) fails past-start Pending reminders.
 
 ``reminder_due_time`` is derived from ``start_time`` and ``reminder_choice`` and never
 stored, so it has no column here. Only the repository imports SQLAlchemy (P-ADR-006
@@ -22,7 +25,12 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
-from app.canonical.enums import AppointmentStatus, GoogleSyncStatus
+from app.canonical.enums import (
+    AppointmentStatus,
+    GoogleSyncStatus,
+    ReminderChoice,
+    ReminderStatus,
+)
 from app.canonical.models import Appointment
 from app.repository import tables
 from app.repository.mappers import appointment_from_row
@@ -231,3 +239,83 @@ def mark_cancelled(conn: Connection, reference: str) -> None:
         .where(tables.appointments.c.reference == reference)
         .values(status=AppointmentStatus.CANCELLED.value)
     )
+
+
+def _reminder_due_sql() -> sa.ColumnElement:
+    """The stored-column due-time expression: ``start_time`` minus the chosen lead.
+
+    Mirrors ``app.repository.mappers._reminder_due_time`` as a SQL ``CASE`` so the claim
+    query can filter and order on the derived due time. Only the three non-"none" choices
+    are listed — the claim query already excludes ``reminder_choice = 'none'``.
+    """
+    offset = sa.case(
+        (
+            tables.appointments.c.reminder_choice == ReminderChoice.FIFTEEN_MIN.value,
+            sa.text("interval '15 minutes'"),
+        ),
+        (
+            tables.appointments.c.reminder_choice == ReminderChoice.ONE_HOUR.value,
+            sa.text("interval '1 hour'"),
+        ),
+        (
+            tables.appointments.c.reminder_choice == ReminderChoice.TWENTY_FOUR_HOURS.value,
+            sa.text("interval '24 hours'"),
+        ),
+    )
+    return tables.appointments.c.start_time - offset
+
+
+def claim_due_reminders(conn: Connection, now: datetime, limit: int) -> list[Appointment]:
+    """Return (and lock) the due reminders for ``now``, in due-time order (S-017).
+
+    A row is due when it is still Booked, its ``reminder_status`` is Pending, it has a
+    reminder choice other than "none", its derived reminder time has arrived
+    (``due_time <= now``) and the appointment has not started yet (``start_time > now``).
+    ``FOR UPDATE SKIP LOCKED`` is the atomic claim: two concurrent runs each take the rows
+    the other has not already locked, so a reminder is never claimed twice. Rows map via
+    ``appointment_from_row``, which re-derives ``reminder_due_time`` identically.
+    """
+    due = _reminder_due_sql()
+    stmt = (
+        sa.select(tables.appointments)
+        .where(
+            tables.appointments.c.status == AppointmentStatus.BOOKED.value,
+            tables.appointments.c.reminder_status == ReminderStatus.PENDING.value,
+            tables.appointments.c.reminder_choice != ReminderChoice.NONE.value,
+            due <= now,
+            tables.appointments.c.start_time > now,
+        )
+        .order_by(due)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    return [appointment_from_row(row) for row in conn.execute(stmt).mappings()]
+
+
+def mark_reminder_status(conn: Connection, reference: str, status: ReminderStatus) -> None:
+    """Flip only ``reminder_status`` for ``reference`` (S-017), in the caller's transaction."""
+    conn.execute(
+        sa.update(tables.appointments)
+        .where(tables.appointments.c.reference == reference)
+        .values(reminder_status=status.value)
+    )
+
+
+def fail_expired_reminders(conn: Connection, now: datetime) -> int:
+    """Mark Past-due Pending reminders whose appointment has already started (S-017).
+
+    A Booked + Pending + non-"none" row whose ``start_time <= now`` had its send window
+    close before a first claim, so it is flipped to ``Failed`` so no reminder is sent after
+    the slot has begun (and nothing is left stuck Pending). Returns the flipped count.
+    """
+    result = conn.execute(
+        sa.update(tables.appointments)
+        .where(
+            tables.appointments.c.status == AppointmentStatus.BOOKED.value,
+            tables.appointments.c.reminder_status == ReminderStatus.PENDING.value,
+            tables.appointments.c.reminder_choice != ReminderChoice.NONE.value,
+            tables.appointments.c.start_time <= now,
+        )
+        .values(reminder_status=ReminderStatus.FAILED.value)
+    )
+    return result.rowcount

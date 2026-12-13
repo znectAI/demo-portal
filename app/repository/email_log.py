@@ -1,4 +1,4 @@
-"""Email-log row access (R-INT-14): the four ``email_log`` functions.
+"""Email-log row access (R-INT-14): the ``email_log`` functions.
 
 Every attempt at an email is recorded as a single row per email — one row is created on the
 first attempt and updated on retries, keyed on ``(type, appointment_reference,
@@ -112,6 +112,41 @@ def _record(
                 )
 
     return email_log_from_row(row)
+
+
+def record_skipped(
+    conn: sa.Connection,
+    *,
+    type: EmailLogType,
+    appointment_reference: str,
+    recipient: str,
+    scheduled_time: datetime,
+    trace_id: str,
+    now: datetime,
+) -> int:
+    """Insert one ``Skipped`` email-log row in the caller's transaction; return its id.
+
+    A reminder whose time was already past at booking is recorded without ever being
+    queued (UC-002.AC3): ``attempts=0`` and ``sent_time=NULL`` because nothing was sent.
+    ``now`` is accepted for signature parity with the sender's record functions but is
+    not stored on a skipped row.
+    """
+    del now  # a skip is never sent, so there is no send instant to record
+    result = conn.execute(
+        sa.insert(tables.email_log)
+        .values(
+            appointment_reference=appointment_reference,
+            type=type.value,
+            recipient=recipient,
+            scheduled_time=scheduled_time,
+            sent_time=None,
+            status=EmailLogStatus.SKIPPED.value,
+            attempts=0,
+            trace_id=trace_id,
+        )
+        .returning(tables.email_log.c.id)
+    )
+    return result.scalar_one()
 
 
 def record_sent(
