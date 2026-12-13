@@ -88,6 +88,21 @@ const NOT_CONNECTED_VIEW: SettingsView = {
 /** The whole new surface at once: banner, status line, fields and a non-zero flagged count. */
 const FULL_VIEW: SettingsView = { ...BANNER_VIEW, flaggedCount: 2 };
 
+/** EX-WEB-4: the flagged appointments the screen lists when `flaggedCount > 0`. */
+const FLAGGED: {
+  flaggedAppointments: { name: string; phone: string; email: string; dateTime: string }[];
+} = {
+  flaggedAppointments: [
+    {
+      name: "A. Customer",
+      phone: "01234 567890",
+      email: "a@example.com",
+      dateTime: "Friday 4 December, 14:00",
+    },
+    { name: "B. Customer", phone: "", email: "b@example.com", dateTime: "Friday 4 December, 15:00" },
+  ],
+};
+
 beforeEach(() => {
   bffGetMock.mockReset();
   bffPostMock.mockReset();
@@ -306,4 +321,36 @@ describe("OwnerSettings", () => {
     // jest-axe's audit takes longer than vitest's 5 s default on a contended CI runner.
     15_000,
   );
+
+  it("[UC-005.AC5] fetches and renders each flagged appointment when flaggedCount > 0", async () => {
+    bffGetMock
+      .mockResolvedValueOnce({ ...VIEW, flaggedCount: 2 })
+      .mockResolvedValueOnce(FLAGGED as unknown as SettingsView);
+    renderSettings();
+    await waitForLoaded();
+
+    expect(bffGetMock).toHaveBeenNthCalledWith(1, "/settings");
+    expect(bffGetMock).toHaveBeenNthCalledWith(2, "/settings/flagged");
+
+    expect(await screen.findByText("A. Customer")).toBeInTheDocument();
+    expect(screen.getByText("01234 567890")).toBeInTheDocument();
+    expect(screen.getByText("a@example.com")).toBeInTheDocument();
+    expect(screen.getByText("Friday 4 December, 14:00")).toBeInTheDocument();
+    expect(screen.getByText("B. Customer")).toBeInTheDocument();
+    expect(screen.getByText("b@example.com")).toBeInTheDocument();
+    expect(screen.getByText("Friday 4 December, 15:00")).toBeInTheDocument();
+
+    expect(screen.getByText(/your calendar changed after these were booked/i)).toBeInTheDocument();
+    expect(screen.getByText(/call the customer/i)).toBeInTheDocument();
+    expect(screen.getByText(/delete the event to cancel/i)).toBeInTheDocument();
+  });
+
+  it("[UC-005.AC5] shows 'Nothing to check.' without fetching the flagged list at zero", async () => {
+    bffGetMock.mockResolvedValue(VIEW);
+    renderSettings();
+    await waitForLoaded();
+
+    expect(screen.getByText("Nothing to check.")).toBeInTheDocument();
+    expect(bffGetMock).not.toHaveBeenCalledWith("/settings/flagged");
+  });
 });

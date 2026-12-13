@@ -29,8 +29,10 @@ from app.repository.appointments import (
     fail_expired_reminders,
     insert_appointment,
     load_booked_intervals,
+    load_booked_upcoming,
     load_synced_booked,
     mark_cancelled,
+    mark_flagged,
     mark_reminder_status,
     next_reference,
 )
@@ -483,3 +485,65 @@ def test_fail_expired_reminders_counts_and_flips_pending_past_start(applied_migr
     assert by_ref["APT-0003"] == "Sent"  # already Sent
     assert by_ref["APT-0004"] == "Pending"  # not Booked
     assert by_ref["APT-0005"] == "Pending"  # not started
+
+
+# ------------------------------------------------- S-015: busy-time poll reads/writes
+
+
+def test_load_booked_upcoming_filters_booked_future_in_reference_order(applied_migrations):
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+    # Included: Booked with a start at/after ``now``, out of reference order.
+    _insert_row(applied_migrations, "APT-0002", now + timedelta(hours=2), google_event_id="event-2")
+    _insert_row(applied_migrations, "APT-0001", now + timedelta(hours=1), google_event_id="event-1")
+    # Excluded: already started (start_time < now).
+    _insert_row(applied_migrations, "APT-0003", now - timedelta(hours=2), google_event_id="event-3")
+    # Excluded: not Booked.
+    _insert_row(
+        applied_migrations,
+        "APT-0004",
+        now + timedelta(hours=3),
+        status="Cancelled",
+        google_event_id="event-4",
+    )
+
+    with sa.create_engine(applied_migrations).connect() as conn:
+        result = load_booked_upcoming(conn, now)
+
+    assert [a.reference for a in result] == ["APT-0001", "APT-0002"]
+    assert all(a.status == AppointmentStatus.BOOKED for a in result)
+    assert all(a.start_time >= now for a in result)
+    # One query also feeds the coverage set: the rows carry their ``google_event_id``.
+    assert {a.reference: a.google_event_id for a in result} == {
+        "APT-0001": "event-1",
+        "APT-0002": "event-2",
+    }
+
+
+def test_mark_flagged_sets_only_flagged_and_is_idempotent(applied_migrations):
+    start = datetime(2026, 12, 1, 14, 0, tzinfo=UTC)
+    _insert_row(applied_migrations, "APT-0001", start, google_event_id="event-1")
+
+    with sa.create_engine(applied_migrations).connect() as conn:
+        # A repeated flag is still a flag.
+        with conn.begin():
+            mark_flagged(conn, "APT-0001")
+        with conn.begin():
+            mark_flagged(conn, "APT-0001")
+
+    with sa.create_engine(applied_migrations).connect() as conn:
+        row = (
+            conn.execute(
+                sa.select(tables.appointments).where(tables.appointments.c.reference == "APT-0001")
+            )
+            .mappings()
+            .one()
+        )
+
+    assert row["flagged"] is True
+    # Only ``flagged`` flips: status, sync bookkeeping and times stay as-is.
+    assert row["status"] == "Booked"
+    assert row["google_sync_status"] == "Synced"
+    assert row["google_event_id"] == "event-1"
+    assert row["start_time"] == start
+    assert row["end_time"] == start + timedelta(minutes=30)
