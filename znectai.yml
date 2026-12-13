@@ -12,6 +12,7 @@ checks:
   - "[ ! -f pyproject.toml ] || ruff format --check ."
   - "[ ! -f .importlinter ] || lint-imports"
   - "[ ! -d tests ] || pytest -q"
+  - "[ ! -f web/package.json ] || (cd web && npm ci --no-audit --no-fund && npm run lint --if-present && npx tsc --noEmit && npx vitest run)"
 
 env:
   TEST_DATABASE_URL: postgresql+psycopg://postgres@localhost:5432/app_test
