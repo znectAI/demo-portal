@@ -12,7 +12,9 @@ are the three daily-update counts (UC-003, S1) over ``created_at`` / ``start_tim
 deleted/moved events, and ``mark_cancelled`` (S-016) flips only ``status``;
 ``claim_due_reminders`` (S-017) atomically claims due Booked+Pending+non-"none" rows,
 ``mark_reminder_status`` (S-017) flips one row's ``reminder_status``, and
-``fail_expired_reminders`` (S-017) fails past-start Pending reminders.
+``fail_expired_reminders`` (S-017) fails past-start Pending reminders;
+``load_booked_upcoming`` (S-015) feeds the busy-time poll's candidates + coverage set,
+and ``mark_flagged`` (S-015) sets only ``flagged``.
 
 ``reminder_due_time`` is derived from ``start_time`` and ``reminder_choice`` and never
 stored, so it has no column here. Only the repository imports SQLAlchemy (P-ADR-006
@@ -226,6 +228,25 @@ def load_synced_booked(conn: Connection, now: datetime) -> list[Appointment]:
     return [appointment_from_row(row) for row in conn.execute(stmt).mappings()]
 
 
+def load_booked_upcoming(conn: Connection, now: datetime) -> list[Appointment]:
+    """Return the Booked, still-upcoming appointments for the busy-time poll (S-015).
+
+    Only rows that are `Booked` and start at or after ``now`` are candidates; one query
+    feeds both the candidates and the coverage set, so each mapped appointment carries its
+    ``google_event_id`` (their own synced events cover the busy interval). Rows are ordered
+    by ``reference`` so the poll flags them in a stable order.
+    """
+    stmt = (
+        sa.select(tables.appointments)
+        .where(
+            tables.appointments.c.status == AppointmentStatus.BOOKED.value,
+            tables.appointments.c.start_time >= now,
+        )
+        .order_by(tables.appointments.c.reference)
+    )
+    return [appointment_from_row(row) for row in conn.execute(stmt).mappings()]
+
+
 def load_by_email(conn: Connection, email: str) -> list[Appointment]:
     """Return every appointment for ``email`` (case-insensitive), in slot order (S-023).
 
@@ -257,6 +278,20 @@ def mark_cancelled(conn: Connection, reference: str) -> None:
         sa.update(tables.appointments)
         .where(tables.appointments.c.reference == reference)
         .values(status=AppointmentStatus.CANCELLED.value)
+    )
+
+
+def mark_flagged(conn: Connection, reference: str) -> None:
+    """Set ``flagged`` to true for ``reference`` (S-015), idempotently.
+
+    Only ``flagged`` flips: the appointment stays Booked and its sync bookkeeping,
+    reminder state and times are untouched (C-4: no auto-cancel, no email). Runs in the
+    caller's open transaction; a repeated flag is still a flag.
+    """
+    conn.execute(
+        sa.update(tables.appointments)
+        .where(tables.appointments.c.reference == reference)
+        .values(flagged=True)
     )
 
 
