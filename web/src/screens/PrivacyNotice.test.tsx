@@ -107,4 +107,16 @@ describe("PrivacyNotice", () => {
     await user.click(await screen.findByText(/back/i));
     expect(await screen.findByText("Pick a time")).toBeInTheDocument();
   });
+
+  it("[ADR-005] AC6 renders the notice inside the shared card shell (one h1 in the main)", async () => {
+    bffGetMock.mockResolvedValue(VIEW);
+    renderPrivacy();
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "Privacy notice" });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+
+    const main = screen.getByRole("main");
+    expect(main.contains(heading)).toBe(true);
+    expect(main.textContent).toContain("anonymised after 12 months");
+  });
 });

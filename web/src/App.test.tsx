@@ -153,3 +153,9 @@ describe("NFR-6", () => {
     expect(results).toHaveNoViolations();
   });
 });
+
+describe("ADR-005", () => {
+  it("[ADR-005] the MUI theme reuses the kit accent colour #1d63c9", () => {
+    expect(theme.palette.primary.main).toBe("#1d63c9");
+  });
+});

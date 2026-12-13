@@ -208,4 +208,12 @@ describe("PrivacyRequests", () => {
 
     expect(exportPrivacyMock).toHaveBeenCalledWith(EMAIL);
   });
+
+  it("[ADR-005] renders inside the shared card shell with a single h1", () => {
+    renderPrivacy();
+
+    const heading = screen.getByRole("heading", { level: 1, name: /privacy requests/i });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("main").contains(heading)).toBe(true);
+  });
 });

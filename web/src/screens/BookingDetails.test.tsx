@@ -7,7 +7,7 @@
 // nothing is saved or sent — no `setDetails`, no `bffPost`, no navigation to /book/review. Also
 // the EX-WEB-7 form view model (reminder default 15_min, noteMaxLength 500, privacy link), the
 // redirect back to P1 when no slot is chosen, and BFF `fieldErrors` rendered like client errors.
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -269,5 +269,26 @@ describe("BookingDetails", () => {
     expect(screen.getByLabelText(/note/i)).toHaveValue("Back pain");
     expect(screen.getByRole("radio", { name: "1 hour before" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "15 minutes before" })).not.toBeChecked();
+  });
+
+  it("AC3 shows the header band with the Details step current", async () => {
+    await renderReadyForm();
+
+    expect(screen.getByRole("heading", { level: 1, name: "Your details" })).toBeInTheDocument();
+    const steps = screen.getByRole("list", { name: "Booking steps" });
+    const items = within(steps).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[1]).toHaveTextContent("Details");
+    expect(items[1]).toHaveAttribute("aria-current", "step");
+  });
+
+  it("AC4 shows the summary card with the slot label and the reminder in place of the old line", async () => {
+    await renderReadyForm();
+
+    // The "Your appointment" card replaces the bare slot-label line above the form.
+    expect(screen.getByText("Your appointment")).toBeInTheDocument();
+    expect(screen.getByText("Tuesday 1 December, 09:00")).toBeInTheDocument();
+    // The default reminder shows once as the selected radio and once as the card's Reminder row.
+    expect(screen.getAllByText("15 minutes before")).toHaveLength(2);
   });
 });
