@@ -8,6 +8,7 @@ import { GoogleCallback } from "./screens/GoogleCallback";
 import { OwnerLogin } from "./screens/OwnerLogin";
 import { OwnerSettings } from "./screens/OwnerSettings";
 import { PrivacyNotice } from "./screens/PrivacyNotice";
+import { PrivacyRequests } from "./screens/PrivacyRequests";
 import { Review } from "./screens/Review";
 import { SlotList } from "./screens/SlotList";
 
@@ -40,7 +41,7 @@ export default function App(): JSX.Element {
       {/* Owner surfaces behind the auth guard (P-ADR-009). */}
       <Route path="/owner" element={<RequireAuth><OwnerLayout /></RequireAuth>}>
         <Route index element={<OwnerSettings />} />
-        <Route path="privacy" element={<ScreenPlaceholder title="Privacy requests" />} />
+        <Route path="privacy" element={<PrivacyRequests />} />
         <Route path="google/callback" element={<GoogleCallback />} />
       </Route>
 
