@@ -365,3 +365,127 @@ def to_privacy_notice_view(*, business_phone: str, business_address: str) -> dic
         "contact": {"phone": business_phone, "address": business_address},
         "retentionMonths": _RETENTION_MONTHS,
     }
+
+
+# --- S-023 privacy-request views (EX-WEB-18 / EX-WEB-19 / EX-WEB-20) ---
+
+_DELETE_BLOCKED_REASON = (
+    "This customer has an upcoming appointment. Cancel it in Google Calendar first, then delete."
+)
+
+# EX-WEB-7 reminder labels reused for the EX-WEB-19 export's ``reminder`` column.
+_REMINDER_LABELS: dict[str, str] = {
+    "15_min": "15 minutes before",
+    "1_hour": "1 hour before",
+    "24_hours": "24 hours before",
+    "none": "No reminder",
+}
+
+_PRIVACY_EXPORT_FILE_NAME = "customer-data.csv"
+_PRIVACY_EXPORT_HEADER = [
+    "reference",
+    "date_time",
+    "status",
+    "name",
+    "email",
+    "phone",
+    "note",
+    "reminder",
+    "created",
+]
+
+
+def _or_empty(value: str | None) -> str:
+    """Render an optional text cell as ``""`` (EX-WEB-18/19 show ``None`` blank)."""
+    return "" if value is None else value
+
+
+def to_privacy_search_view(
+    *,
+    email: str,
+    now: datetime | str,
+    timezone: str,
+    appointments,
+) -> dict:
+    """Map a privacy search to the EX-WEB-18 view model.
+
+    ``appointments`` are canonical ``Appointment.model_dump()`` dicts (snake_case keys);
+    their order is preserved. ``now`` (aware UTC) sets the delete gate — an appointment
+    is ``upcoming`` while ``Booked`` and its start has not passed — and ``email`` is
+    lower-cased for display. ``None`` phone/note cells render as ``""``.
+    """
+    zone = ZoneInfo(timezone)
+    now_utc = _as_aware(now)
+    rows = []
+    blocked = False
+    for appointment in appointments:
+        start = _as_aware(appointment["start_time"])
+        upcoming = appointment["status"] == "Booked" and start >= now_utc
+        blocked = blocked or upcoming
+        local = start.astimezone(zone)
+        rows.append(
+            {
+                "reference": appointment["reference"],
+                "dateTime": f"{local:%A} {local.day} {local:%B}, {local:%H:%M}",
+                "status": str(appointment["status"]),
+                "upcoming": upcoming,
+                "name": appointment["customer_name"],
+                "phone": _or_empty(appointment.get("customer_phone")),
+                "note": _or_empty(appointment.get("note")),
+            }
+        )
+    return {
+        "email": email.lower(),
+        "count": len(rows),
+        "appointments": rows,
+        "canDelete": not blocked,
+        "deleteBlockedReason": _DELETE_BLOCKED_REASON if blocked else None,
+    }
+
+
+def to_privacy_export(*, appointments, timezone: str) -> dict:
+    """Map appointments to the EX-WEB-19 CSV view model.
+
+    Returns the fixed header plus one row per appointment holding every stored field,
+    with ``date_time``/``created`` rendered as local ``%Y-%m-%d %H:%M`` and ``reminder``
+    through the EX-WEB-7 labels. CSV serialisation (and the spreadsheet-formula guard)
+    lives in the api layer; this dict is untouched there.
+    """
+    zone = ZoneInfo(timezone)
+    rows = []
+    for appointment in appointments:
+        start_local = _as_aware(appointment["start_time"]).astimezone(zone)
+        created_local = _as_aware(appointment["created_at"]).astimezone(zone)
+        rows.append(
+            [
+                appointment["reference"],
+                start_local.strftime("%Y-%m-%d %H:%M"),
+                str(appointment["status"]),
+                appointment["customer_name"],
+                appointment["customer_email"],
+                _or_empty(appointment.get("customer_phone")),
+                _or_empty(appointment.get("note")),
+                _REMINDER_LABELS[str(appointment["reminder_choice"])],
+                created_local.strftime("%Y-%m-%d %H:%M"),
+            ]
+        )
+    return {
+        "fileName": _PRIVACY_EXPORT_FILE_NAME,
+        "header": _PRIVACY_EXPORT_HEADER,
+        "rows": rows,
+    }
+
+
+def to_privacy_delete_result_view(
+    *,
+    email: str,
+    anonymised_count: int,
+    email_log_deleted: int,
+) -> dict:
+    """Map a successful delete to the EX-WEB-20 notice view model."""
+    return {
+        "notice": (
+            f"Deleted the personal details on {anonymised_count} appointments and "
+            f"{email_log_deleted} sent-email records for {email}."
+        )
+    }
