@@ -17,7 +17,7 @@ from app.api.rate_limit import booking_rate_limiter
 from app.loadtest import CAVEAT, LoadTestReport, LoadTestSettings
 from app.loadtest import __main__ as cli
 from app.repository import tables
-from app.service.busy_cache import busy_cache
+from app.service.busy_cache import BusyTimeCache
 
 _TEST_KEY = Fernet.generate_key().decode()
 
@@ -82,7 +82,7 @@ def _seed_appointment(url: str) -> None:
 @pytest.fixture
 def clean_loadtest_db(applied_migrations: str) -> str:
     booking_rate_limiter.clear()
-    busy_cache.clear()
+    BusyTimeCache(applied_migrations).clear()
     with sa.create_engine(applied_migrations).connect() as conn:
         with conn.begin():
             conn.execute(sa.delete(tables.appointments))

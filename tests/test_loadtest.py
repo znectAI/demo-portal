@@ -41,7 +41,7 @@ from app.loadtest import (
 from app.loadtest import scenario as loadtest_scenario
 from app.loadtest.scenario import booking_payload, slot_starts_from, visitor_email
 from app.repository import tables
-from app.service.busy_cache import busy_cache
+from app.service.busy_cache import BusyTimeCache
 
 # A valid Fernet key for the local scenario's encryption (generated, never committed).
 _TEST_KEY = Fernet.generate_key().decode()
@@ -105,7 +105,7 @@ def _seed_google_connection(url: str) -> None:
 def clean_loadtest_db(applied_migrations: str) -> str:
     """Reset rate-limiter/busy-cache state and empty the two tables the tool guards."""
     booking_rate_limiter.clear()
-    busy_cache.clear()
+    BusyTimeCache(applied_migrations).clear()
     with sa.create_engine(applied_migrations).connect() as conn:
         with conn.begin():
             conn.execute(sa.delete(tables.appointments))
