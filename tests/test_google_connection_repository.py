@@ -100,9 +100,7 @@ def test_set_status_if_connected_transitions_connected_row(applied_migrations):
 
 
 @pytest.mark.req("P3")
-@pytest.mark.parametrize(
-    "status", [GoogleConnectionStatus.REVOKED, GoogleConnectionStatus.EXPIRED]
-)
+@pytest.mark.parametrize("status", [GoogleConnectionStatus.REVOKED, GoogleConnectionStatus.EXPIRED])
 def test_set_status_if_connected_noop_when_not_connected(applied_migrations, status):
     with db.transaction(applied_migrations) as conn:
         upsert_google_connection(

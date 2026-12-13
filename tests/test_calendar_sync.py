@@ -303,9 +303,7 @@ def _seed_connected_google(url: str) -> None:
 
 def _google_connection_status(url: str) -> str:
     with sa.create_engine(url).connect() as conn:
-        return conn.execute(
-            sa.select(tables.google_connection.c.connection_status)
-        ).scalar_one()
+        return conn.execute(sa.select(tables.google_connection.c.connection_status)).scalar_one()
 
 
 @pytest.mark.req("UC-004.AC2")
@@ -321,9 +319,7 @@ def test_grant_revoked_marks_connection_and_enqueues_one_alert(applied_migration
     assert _google_connection_status(applied_migrations) == "revoked"
 
     email_rows = _channel_rows(applied_migrations, "email")
-    assert [row["idempotency_key"] for row in email_rows] == [
-        f"alert:google-connection:{TRACE_ID}"
-    ]
+    assert [row["idempotency_key"] for row in email_rows] == [f"alert:google-connection:{TRACE_ID}"]
     assert email_rows[0]["payload"]["recipient"] == OWNER_EMAIL
     assert email_rows[0]["payload"]["type"] == "alert"
     assert email_rows[0]["payload"]["email"]["subject"] == "Reconnect your Google Calendar"

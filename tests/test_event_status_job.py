@@ -287,12 +287,12 @@ def test_make_reader_factory_detects_grant_revoked(applied_migrations, monkeypat
 
     # The connection is marked revoked and exactly one alert email is enqueued.
     with sa.create_engine(applied_migrations).connect() as conn:
-        status = conn.execute(
-            sa.select(tables.google_connection.c.connection_status)
-        ).scalar_one()
-        alerts = conn.execute(
-            sa.select(tables.outbox).where(tables.outbox.c.channel == "email")
-        ).mappings().all()
+        status = conn.execute(sa.select(tables.google_connection.c.connection_status)).scalar_one()
+        alerts = (
+            conn.execute(sa.select(tables.outbox).where(tables.outbox.c.channel == "email"))
+            .mappings()
+            .all()
+        )
     assert status == "revoked"
     assert len(alerts) == 1
     assert alerts[0]["payload"]["type"] == "alert"

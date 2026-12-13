@@ -82,9 +82,7 @@ def _email_rows(url: str) -> list[dict]:
 def _load_outbox(url: str, row_id: int) -> dict:
     with sa.create_engine(url).connect() as conn:
         return dict(
-            conn.execute(
-                sa.select(tables.outbox).where(tables.outbox.c.id == row_id)
-            )
+            conn.execute(sa.select(tables.outbox).where(tables.outbox.c.id == row_id))
             .mappings()
             .one()
         )
@@ -147,9 +145,7 @@ def test_mark_revoked_no_settings_row_still_flips_status(applied_migrations):
     assert _email_rows(applied_migrations) == []
 
 
-@pytest.mark.parametrize(
-    "status", [GoogleConnectionStatus.REVOKED, GoogleConnectionStatus.EXPIRED]
-)
+@pytest.mark.parametrize("status", [GoogleConnectionStatus.REVOKED, GoogleConnectionStatus.EXPIRED])
 def test_mark_revoked_already_revoked_or_expired_returns_false(applied_migrations, status):
     _seed_connected(applied_migrations, status=status)
     _seed_settings(applied_migrations, notification_email=OWNER_EMAIL)

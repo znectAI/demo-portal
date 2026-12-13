@@ -744,6 +744,7 @@ def test_grant_revoked_exception_classifies_as_integration_error():
 @pytest.mark.req("P3")
 def test_refresh_access_token_raises_grant_revoked_on_400_invalid_grant():
     """S-025: a 400 ``invalid_grant`` on refresh signals a revoked/expired grant."""
+
     def handler(request):
         return httpx.Response(400, json={"error": "invalid_grant"})
 
@@ -767,6 +768,7 @@ def test_refresh_access_token_raises_grant_revoked_on_400_invalid_grant():
 )
 def test_refresh_access_token_400_other_error_is_permanent_failure(body):
     """S-025: only ``error == "invalid_grant"`` on a 400 is a revoked grant."""
+
     def handler(request):
         return httpx.Response(400, json=body)
 
@@ -782,6 +784,7 @@ def test_refresh_access_token_400_other_error_is_permanent_failure(body):
 @pytest.mark.req("P3")
 def test_refresh_access_token_invalid_grant_on_non_400_is_permanent_failure():
     """S-025: a 401 (any non-400) ``invalid_grant`` stays a plain client error."""
+
     def handler(request):
         return httpx.Response(401, json={"error": "invalid_grant"})
 
@@ -797,6 +800,7 @@ def test_refresh_access_token_invalid_grant_on_non_400_is_permanent_failure():
 @pytest.mark.req("P3")
 def test_exchange_code_400_invalid_grant_is_permanent_not_revoked():
     """S-025: a stale connect link (code exchange) never raises GrantRevoked."""
+
     def handler(request):
         return httpx.Response(400, json={"error": "invalid_grant"})
 

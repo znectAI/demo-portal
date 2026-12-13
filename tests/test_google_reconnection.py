@@ -135,9 +135,7 @@ def _channel_rows(url: str, channel: str) -> list[dict]:
 
 def _connection_status(url: str) -> str:
     with sa.create_engine(url).connect() as conn:
-        return conn.execute(
-            sa.select(tables.google_connection.c.connection_status)
-        ).scalar_one()
+        return conn.execute(sa.select(tables.google_connection.c.connection_status)).scalar_one()
 
 
 def _load_appointment(url: str) -> dict:
@@ -157,9 +155,7 @@ def _settings_view(url: str) -> dict:
         connection_model = load_google_connection(conn)
     return to_settings_view(
         settings=settings_model.model_dump() if settings_model is not None else None,
-        google_connection=(
-            connection_model.model_dump() if connection_model is not None else None
-        ),
+        google_connection=(connection_model.model_dump() if connection_model is not None else None),
         flagged_count=0,
     )
 
