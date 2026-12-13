@@ -10,15 +10,15 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from app.service.google_connection import (
-    mark_revoked,
-    re_enqueue_pending_google_events,
-)
 
 from app.canonical.enums import GoogleConnectionStatus
 from app.observability import new_trace
 from app.repository import db, outbox, tables
 from app.repository import google_connection as google_connection_repo
+from app.service.google_connection import (
+    mark_revoked,
+    re_enqueue_pending_google_events,
+)
 
 NOW = datetime(2026, 1, 15, 12, 0, tzinfo=UTC)
 OWNER_EMAIL = "owner@example.com"
