@@ -25,6 +25,7 @@ from app.canonical import (
     ReminderStatus,
 )
 from app.config import Settings
+from app.integrations import senders
 from app.integrations.google_calendar import EventTime, TokenSet
 from app.jobs import event_status, wiring
 from app.observability import JsonFormatter
@@ -97,6 +98,29 @@ def _load(url: str, reference: str) -> dict:
             .mappings()
             .one()
         )
+
+
+def _seed_connected_and_settings(url: str) -> None:
+    """Seed a connected connection and a settings row with the owner notification email."""
+    with sa.create_engine(url).connect() as conn:
+        with conn.begin():
+            conn.execute(sa.delete(tables.outbox))
+            conn.execute(
+                sa.insert(tables.google_connection).values(
+                    calendar_id="primary",
+                    oauth_refresh_token="opaque-oauth-value",
+                    connection_status="connected",
+                )
+            )
+            conn.execute(
+                sa.insert(tables.settings).values(
+                    business_timezone="Europe/Amsterdam",
+                    slot_length_minutes=30,
+                    business_phone="01234 567890",
+                    business_address="1 Main Street",
+                    owner_notification_email="owner@example.com",
+                )
+            )
 
 
 # --------------------------------------------------------------------------- reader factory
@@ -228,3 +252,47 @@ def test_run_cancels_deleted_event_within_a_poll(applied_migrations):
 
     assert result == EventStatusPoll(checked=1, deleted=1, moved=0, errors=0)
     assert _load(applied_migrations, "APT-0001")["status"] == "Cancelled"
+
+
+# --------------------------------------------------------------------------- S-025 S4
+
+
+@pytest.mark.req("UC-004.AC2")
+def test_make_reader_factory_detects_grant_revoked(applied_migrations, monkeypatch):
+    _seed_connected_and_settings(applied_migrations)
+
+    monkeypatch.setattr(
+        event_status,
+        "load_google_credentials",
+        lambda database_url, encryption_key: GoogleCalendarCredentials(
+            calendar_id="primary", refresh_token=_REFRESH
+        ),
+    )
+
+    def revoked_refresh(**kwargs):
+        raise senders.GrantRevoked("invalid_grant")
+
+    monkeypatch.setattr(event_status, "refresh_access_token", revoked_refresh)
+
+    factory = event_status.make_reader_factory(
+        database_url=applied_migrations,
+        encryption_key=_ENC_MATERIAL,
+        client_id=_APP_ID,
+        client_secret=_APP_SHARED,
+    )
+    reader = factory()
+
+    # Degrades to the unavailable reader instead of raising out of the run.
+    assert reader("event-1") == EventUnavailable()
+
+    # The connection is marked revoked and exactly one alert email is enqueued.
+    with sa.create_engine(applied_migrations).connect() as conn:
+        status = conn.execute(
+            sa.select(tables.google_connection.c.connection_status)
+        ).scalar_one()
+        alerts = conn.execute(
+            sa.select(tables.outbox).where(tables.outbox.c.channel == "email")
+        ).mappings().all()
+    assert status == "revoked"
+    assert len(alerts) == 1
+    assert alerts[0]["payload"]["type"] == "alert"

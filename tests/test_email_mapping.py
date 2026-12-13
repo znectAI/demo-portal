@@ -261,3 +261,23 @@ def test_google_sync_alert_email_final():
     assert "Failed" in email.text_body
     assert REFERENCE in email.html_body
     assert TRACE_ID in email.html_body
+
+
+# ---------------------------------------------------------------- reconnect alert (S-025 S2)
+
+
+@pytest.mark.req("UC-004.AC2")
+def test_google_reconnect_alert_email_mapping():
+    email = mapping.to_google_reconnect_alert_email(
+        owner_email="owner@example.com",
+        trace_id=TRACE_ID,
+    )
+
+    assert isinstance(email, mapping.AlertEmail)
+    assert email.to == "owner@example.com"
+    assert email.subject == "Reconnect your Google Calendar"
+    # The bodies name the revoked connection and the trace id (X1).
+    assert "Google Calendar" in email.text_body
+    assert "Google Calendar" in email.html_body
+    assert TRACE_ID in email.text_body
+    assert TRACE_ID in email.html_body

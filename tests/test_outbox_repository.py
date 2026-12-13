@@ -296,6 +296,58 @@ def test_mark_failed_noop_on_sent_row(applied_migrations):
     assert row["last_error"] is None
 
 
+# ------------------------------------------------------------ re_enqueue_pending (S-025 S1)
+
+
+@pytest.mark.req("P-ADR-004")
+def test_re_enqueue_pending_resets_only_pending_rows_of_channel(applied_migrations):
+    google_id = _insert(applied_migrations, channel="google_calendar", idempotency_key="gc-1")
+    email_id = _insert(applied_migrations, channel="email", idempotency_key="em-1")
+    failed_id = _insert(applied_migrations, channel="google_calendar", idempotency_key="gc-2")
+
+    outbox.mark_retry(
+        applied_migrations,
+        google_id,
+        attempts=5,
+        next_attempt_at=NOW + timedelta(hours=1),
+        last_error="revoked grant",
+    )
+    outbox.mark_retry(
+        applied_migrations,
+        email_id,
+        attempts=2,
+        next_attempt_at=NOW + timedelta(hours=2),
+        last_error="transient failure",
+    )
+    outbox.mark_failed(applied_migrations, failed_id, last_error="exhausted")
+
+    count = outbox.re_enqueue_pending(applied_migrations, channel="google_calendar", now=NOW)
+
+    assert count == 1  # only the still-pending google_calendar row (gc-1)
+
+    google_row = _load(applied_migrations, google_id)
+    assert google_row["status"] == "pending"
+    assert google_row["attempts"] == 0
+    assert google_row["next_attempt_at"] == NOW
+    assert google_row["last_error"] is None
+
+    # A pending row on another channel is untouched.
+    email_row = _load(applied_migrations, email_id)
+    assert email_row["status"] == "pending"
+    assert email_row["attempts"] == 2
+    assert email_row["next_attempt_at"] == NOW + timedelta(hours=2)
+    assert email_row["last_error"] == "transient failure"
+
+    # A failed row is never resurrected, whatever its channel.
+    failed_row = _load(applied_migrations, failed_id)
+    assert failed_row["status"] == "failed"
+    assert failed_row["attempts"] == 0
+
+
+def test_re_enqueue_pending_returns_zero_when_nothing_matches(applied_migrations):
+    assert outbox.re_enqueue_pending(applied_migrations, channel="google_calendar", now=NOW) == 0
+
+
 def test_mark_retry_noop_on_failed_row(applied_migrations):
     """Guard: mark_retry cannot resurrect a row an overlapping run already failed."""
     row_id = _insert(applied_migrations, now=NOW)

@@ -728,3 +728,83 @@ def test_get_event_permanent_on_live_missing_times(body):
 
     with pytest.raises(senders.PermanentFailure):
         _read_client(handler)
+
+
+# ------------------------------------------------ revocation signal (S-025 S1)
+
+
+def test_grant_revoked_exception_classifies_as_integration_error():
+    """S-025: GrantRevoked is an IntegrationError, not Terminal/Temporary."""
+    assert hasattr(senders, "GrantRevoked"), "senders.GrantRevoked should exist (S-025)"
+    assert issubclass(senders.GrantRevoked, senders.IntegrationError)
+    assert not issubclass(senders.GrantRevoked, senders.TemporaryFailure)
+    assert not issubclass(senders.GrantRevoked, senders.PermanentFailure)
+
+
+@pytest.mark.req("P3")
+def test_refresh_access_token_raises_grant_revoked_on_400_invalid_grant():
+    """S-025: a 400 ``invalid_grant`` on refresh signals a revoked/expired grant."""
+    def handler(request):
+        return httpx.Response(400, json={"error": "invalid_grant"})
+
+    with pytest.raises(senders.GrantRevoked):
+        refresh_access_token(
+            refresh_token=_REFRESH,
+            client_id=_APP_ID,
+            client_secret=_APP_SHARED,
+            client=_client(handler),
+        )
+
+
+@pytest.mark.req("P3")
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"error": "invalid_scope"},
+        {"error": "invalid_client"},
+        {"error_description": "no invalid_grant error here"},
+    ],
+)
+def test_refresh_access_token_400_other_error_is_permanent_failure(body):
+    """S-025: only ``error == "invalid_grant"`` on a 400 is a revoked grant."""
+    def handler(request):
+        return httpx.Response(400, json=body)
+
+    with pytest.raises(senders.PermanentFailure):
+        refresh_access_token(
+            refresh_token=_REFRESH,
+            client_id=_APP_ID,
+            client_secret=_APP_SHARED,
+            client=_client(handler),
+        )
+
+
+@pytest.mark.req("P3")
+def test_refresh_access_token_invalid_grant_on_non_400_is_permanent_failure():
+    """S-025: a 401 (any non-400) ``invalid_grant`` stays a plain client error."""
+    def handler(request):
+        return httpx.Response(401, json={"error": "invalid_grant"})
+
+    with pytest.raises(senders.PermanentFailure):
+        refresh_access_token(
+            refresh_token=_REFRESH,
+            client_id=_APP_ID,
+            client_secret=_APP_SHARED,
+            client=_client(handler),
+        )
+
+
+@pytest.mark.req("P3")
+def test_exchange_code_400_invalid_grant_is_permanent_not_revoked():
+    """S-025: a stale connect link (code exchange) never raises GrantRevoked."""
+    def handler(request):
+        return httpx.Response(400, json={"error": "invalid_grant"})
+
+    with pytest.raises(senders.PermanentFailure):
+        exchange_code(
+            code=_CODE_VALUE,
+            redirect_uri=_REDIRECT_URI,
+            client_id=_APP_ID,
+            client_secret=_APP_SHARED,
+            client=_client(handler),
+        )
