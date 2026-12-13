@@ -234,8 +234,9 @@ Tests call the job function directly with a fixed `now`; no test waits for a sch
 ### P7 in this project
 
 - The jobs (overview, `jobs` component): send due reminders every minute (UC-002), poll Google
-  busy times and event status every 5 minutes (UC-005, UC-006), send the daily update at 07:00
-  in the business time zone (UC-003), retry due outbox rows, and the retention jobs (X4).
+  busy times every 4 minutes and event status every 5 minutes (UC-005, UC-006), send the daily
+  update at 07:00 in the business time zone (UC-003), retry due outbox rows, and the retention
+  jobs (X4).
 - One lightweight scheduler process beside the api (overview, deployment); times are computed in
   the business time zone and stored in UTC (R-SRC-6).
 

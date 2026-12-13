@@ -44,8 +44,8 @@ The layers of P-ADR-005 / P-ADR-006, and the external systems:
 - **integrations** (httpx): the Google Calendar client and the email-service client.
 - **mapping**: view models for the web UI, the Google Calendar and email formats, the webhook
   inbound format.
-- **jobs** (scheduler): poll busy times and event status every 5 minutes, send reminders every
-  minute, send the daily update at 07:00 local, and retry due outbox rows.
+- **jobs** (scheduler): poll busy times every 4 minutes and event status every 5 minutes, send
+  reminders every minute, send the daily update at 07:00 local, and retry due outbox rows.
 
 ```mermaid
 flowchart LR
@@ -139,8 +139,12 @@ and notes are never logged (ADR-002); logs are kept 30 days (R-SEC-6).
   30-day deadline for access/deletion requests unless that law is stricter. ADR-002 is written
   against this assumption.
 - **Architect's assumption — busy-time cache**: R-SRC-4 allows the busy-time cache to be "memory
-  or a cache table". I assume an in-memory cache with a 5-minute TTL, not a table. If the portal
-  ever runs more than one replica, this moves to a shared cache table to avoid per-replica staleness.
+  or a cache table". The api and the scheduler are separate processes with no shared memory, so
+  the cache is a Postgres cache table (`busy_cache`) holding only each busy span's start and end
+  instants plus a freshness stamp. The busy-time poll runs every 4 minutes (its interval plus the
+  scheduler's poll delay is shorter than the freshness window, so a fresh entry is always present
+  before the previous one ages out), replaces the table wholesale, and the slot list and Confirm
+  read it with the same 5-minute freshness rule (ADR-004).
 - **Architect's assumption — who the "operator" is**: R-NFR-7 alerts "the operator"; R-INT-13
   makes the owner's notification email the recipient of owner alerts. I assume operational alerts
   go to the owner's notification email. If a separate operator exists, alert routing changes.

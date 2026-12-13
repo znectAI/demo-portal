@@ -92,9 +92,12 @@ platform_tables:
   outbox:
     requirements: [R-SRC-1, R-SRC-3]
     retention: sent and failed rows deleted 90 days after they were created (payloads hold the customer's email address and message, as the email log does, R-SRC-3); pending rows are kept until they are sent or fail
+  busy_cache:
+    requirements: [R-SRC-4]
+    retention: replaced wholesale by each successful busy-time poll (every 4 minutes); holds only each busy span's start and end instants plus a freshness stamp — no event titles, ids or other details, nothing personal, never kept long term (R-SRC-4, ADR-004)
 
 # Every non-derived field of every entity above is stored. The only derived field is
 # Appointment.reminder_due_time (computed from start_time and reminder_choice), so it is not
-# listed here. Google busy times are cached transiently in memory (<= 5 minutes), never a table
-# (R-SRC-4).
+# listed here. Google busy times are cached in the Postgres ``busy_cache`` table for at most
+# 5 minutes, holding only start and end instants (R-SRC-4, ADR-004).
 not_stored: []

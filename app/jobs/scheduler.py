@@ -70,7 +70,7 @@ REGISTERED_JOBS: tuple[Job, ...] = (
     Job("daily_update", daily_update.run, daily_at="07:00"),
     Job("retention", retention.run, daily_at="03:00"),
     Job("event_status", event_status.run, interval=timedelta(minutes=5)),
-    Job("busy_time", busy_time.run, interval=timedelta(minutes=5)),
+    Job("busy_time", busy_time.run, interval=timedelta(minutes=4)),
     Job("reminder", reminder.run, interval=timedelta(minutes=1)),
 )
 

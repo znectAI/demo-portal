@@ -1,7 +1,7 @@
 """Busy-time poll service (S-015, S1): ``flag_affected`` and ``poll`` (UC-005.AC5, P7).
 
-The 5-minute poll refreshes the in-memory free/busy cache for the next
-``BUSY_WINDOW`` (`busy_cache`, built in S-008) and compares each still-upcoming Booked
+The 4-minute poll refreshes the database-backed free/busy cache for the next
+``BUSY_WINDOW`` (ADR-004, built in S-008) and compares each still-upcoming Booked
 appointment against the fresh intervals. ``freebusy`` merges overlapping and back-to-back
 events into one span and returns no event ids, so a busy interval *fully covered by the
 combined times of the Booked appointments with a ``google_event_id``* is ignored (their
@@ -22,7 +22,7 @@ from app.canonical.enums import AppointmentStatus
 from app.canonical.models import Appointment
 from app.repository import db
 from app.repository.appointments import load_booked_upcoming, mark_flagged
-from app.service.busy_cache import BusyInterval, busy_cache
+from app.service.busy_cache import BusyInterval, BusyTimeCache
 
 # INV-2 / P7: the poll covers the next 30 days, matching the slot-list window.
 BUSY_WINDOW = timedelta(days=30)
@@ -111,7 +111,7 @@ def poll(database_url: str, reader: BusyReader, now: datetime) -> BusyTimePoll:
     if busy is None:
         return BusyTimePoll(read_failed=True, checked=len(appointments), flagged=0)
 
-    busy_cache.put(busy, now)
+    BusyTimeCache(database_url).put(busy, now)
     references = flag_affected(appointments, busy)
     for reference in references:
         with db.transaction(database_url) as conn:
