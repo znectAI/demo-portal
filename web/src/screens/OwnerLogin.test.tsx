@@ -112,4 +112,13 @@ describe("OwnerLogin", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("[ADR-005] renders inside the shared card shell with a single h1", () => {
+    loginMock.mockResolvedValue({ csrfToken: CSRF_VALUE });
+    renderLogin();
+
+    const heading = screen.getByRole("heading", { level: 1, name: /owner login/i });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("main").contains(heading)).toBe(true);
+  });
 });

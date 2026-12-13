@@ -353,4 +353,14 @@ describe("OwnerSettings", () => {
     expect(screen.getByText("Nothing to check.")).toBeInTheDocument();
     expect(bffGetMock).not.toHaveBeenCalledWith("/settings/flagged");
   });
+
+  it("[ADR-005] renders inside the shared card shell with a single h1", async () => {
+    bffGetMock.mockResolvedValue(VIEW);
+    renderSettings();
+    await waitForLoaded();
+
+    const heading = screen.getByRole("heading", { level: 1, name: /settings/i });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("main").contains(heading)).toBe(true);
+  });
 });

@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Link from "@mui/material/Link";
-import Typography from "@mui/material/Typography";
 
+import { HeaderBand } from "../components/booking/HeaderBand";
+import { SummaryCard } from "../components/booking/SummaryCard";
 import { ErrorView } from "../components/ErrorView";
 import { getCaptchaToken, resetCaptcha, Turnstile } from "../components/Turnstile";
 import { BffError, bffGet, bffPost } from "../lib/bff";
@@ -53,38 +53,37 @@ type SubmitError =
   | { kind: "fields"; fieldErrors: Record<string, string> }
   | { kind: "unexpected"; reference: string };
 
-function SummaryRow(props: { label: string; value: string }): JSX.Element {
-  return (
-    <Box>
-      <Typography component="dt">{props.label}</Typography>
-      <Typography component="dd">{props.value}</Typography>
-    </Box>
-  );
+/** The reminder option's display label, falling back to the stored value. */
+function reminderLabel(view: BookingFormView, reminder: string): string {
+  return view.reminderOptions.find((option) => option.value === reminder)?.label ?? reminder;
 }
 
-/** The read-only P3 summary: slot label, entered details and the chosen reminder. */
+/** The read-only P3 summary: the chosen slot and the entered details (wireframe rows). */
 function ReviewSummary(props: { view: BookingFormView; details: BookingDetails }): JSX.Element {
   const { view, details } = props;
-  const reminderLabel =
-    view.reminderOptions.find((option) => option.value === details.reminder)?.label ??
-    details.reminder;
   const phone = details.phone === "" ? "—" : details.phone;
   const note = details.note === "" ? "—" : details.note;
 
   return (
-    <>
-      <Typography component="p">{view.slotLabel}</Typography>
-      <Box component="dl">
-        <SummaryRow label="Name" value={details.name} />
-        <SummaryRow label="Email" value={details.email} />
-        <SummaryRow label="Phone" value={phone} />
-        <SummaryRow label="Note" value={note} />
-        <SummaryRow label="Reminder" value={reminderLabel} />
-      </Box>
+    <section className="bk-section">
+      <dl className="bk-review">
+        <dt>When</dt>
+        <dd className="bk-strong">{view.slotLabel}</dd>
+        <dt>Name</dt>
+        <dd>{details.name}</dd>
+        <dt>Email</dt>
+        <dd>{details.email}</dd>
+        <dt>Phone</dt>
+        <dd>{phone}</dd>
+        <dt>Note</dt>
+        <dd className="bk-prewrap">{note}</dd>
+        <dt>Reminder</dt>
+        <dd>{reminderLabel(view, details.reminder)}</dd>
+      </dl>
       <Link component={RouterLink} to="/book/details" underline="hover">
         Edit details
       </Link>
-    </>
+    </section>
   );
 }
 
@@ -199,58 +198,83 @@ export function Review(): JSX.Element {
   }
 
   return (
-    <Box component="main">
-      <Typography component="h1" variant="h4">
-        {TITLE}
-      </Typography>
+    <div className="bk-page">
+      <div className="bk-container">
+        <HeaderBand title={TITLE} step="review" />
 
-      {state.kind === "loading" ? <Typography component="p">{LOADING_MESSAGE}</Typography> : null}
+        <div className="bk-layout">
+          <main className="bk-card bk-main">
+            {state.kind === "loading" ? (
+              <p className="bk-muted" aria-live="polite">
+                {LOADING_MESSAGE}
+              </p>
+            ) : null}
 
-      {state.kind === "error" ? (
-        <ErrorView
-          error={{ kind: "unexpected", reference: state.reference, message: UNEXPECTED_MESSAGE }}
-        />
-      ) : null}
+            {state.kind === "error" ? (
+              <ErrorView
+                error={{
+                  kind: "unexpected",
+                  reference: state.reference,
+                  message: UNEXPECTED_MESSAGE,
+                }}
+              />
+            ) : null}
 
-      {slot !== null && details !== null && view !== null ? (
-        <>
-          <ReviewSummary view={view} details={details} />
-          <Turnstile />
+            {slot !== null && details !== null && view !== null ? (
+              <>
+                <ReviewSummary view={view} details={details} />
 
-          {submitError?.kind === "limit" ? (
-            <Box role="alert">
-              <Typography component="p">{submitError.message}</Typography>
-              {submitError.reference === "" ? null : (
-                <Typography component="code">{submitError.reference}</Typography>
-              )}
-            </Box>
+                <Turnstile />
+
+                {submitError?.kind === "limit" ? (
+                  <div className="bk-banner" role="alert">
+                    <p>{submitError.message}</p>
+                    {submitError.reference === "" ? null : <code>{submitError.reference}</code>}
+                  </div>
+                ) : null}
+
+                {submitError?.kind === "fields" ? (
+                  <div className="bk-banner" role="alert">
+                    {Object.entries(submitError.fieldErrors).map(([field, message]) => (
+                      <p key={field}>{message}</p>
+                    ))}
+                  </div>
+                ) : null}
+
+                {submitError?.kind === "unexpected" ? (
+                  <ErrorView
+                    error={{
+                      kind: "unexpected",
+                      reference: submitError.reference,
+                      message: UNEXPECTED_MESSAGE,
+                    }}
+                  />
+                ) : null}
+
+                <div className="bk-actions">
+                  <Button
+                    type="button"
+                    variant="contained"
+                    onClick={handleConfirm}
+                    disabled={submitting}
+                  >
+                    {submitting ? SUBMITTING_LABEL : "Confirm"}
+                  </Button>
+                </div>
+              </>
+            ) : null}
+          </main>
+
+          {slot !== null && details !== null && view !== null ? (
+            <aside className="bk-aside">
+              <SummaryCard
+                slotLabel={view.slotLabel}
+                reminderLabel={reminderLabel(view, details.reminder)}
+              />
+            </aside>
           ) : null}
-
-          {submitError?.kind === "fields" ? (
-            <Box role="alert">
-              {Object.entries(submitError.fieldErrors).map(([field, message]) => (
-                <Typography component="p" key={field}>
-                  {message}
-                </Typography>
-              ))}
-            </Box>
-          ) : null}
-
-          {submitError?.kind === "unexpected" ? (
-            <ErrorView
-              error={{
-                kind: "unexpected",
-                reference: submitError.reference,
-                message: UNEXPECTED_MESSAGE,
-              }}
-            />
-          ) : null}
-
-          <Button type="button" variant="contained" onClick={handleConfirm} disabled={submitting}>
-            {submitting ? SUBMITTING_LABEL : "Confirm"}
-          </Button>
-        </>
-      ) : null}
-    </Box>
+        </div>
+      </div>
+    </div>
   );
 }

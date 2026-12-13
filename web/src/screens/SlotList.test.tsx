@@ -1,14 +1,15 @@
-// Tests for the S-008 P1 slot-list screen (`web/src/screens/SlotList.tsx`), written
-// against the interfaces in docs/plans/issue-40.md and extended in S-009 (issue-43) with
-// the per-day `slots` bounds and the P1 → P2 navigation.
+// Tests for the S-008/S-009 P1 slot-list screen (`web/src/screens/SlotList.tsx`),
+// reworked for issue #94 against the interfaces in docs/plans/issue-94.md.
 //
-// Covers UC-001.AC1's web half — the grouped day/time buttons rendered from `GET /ui/api/slots`
-// (each button's accessible name is "<date>, HH:MM") and the loading message — UC-001.AC11's
-// web half — the EX-WEB-5 empty state with the business phone — and the S-009 wiring: clicking
-// a slot stores its UTC bounds (`setSlot`) and opens P2 (`/book/details`). `bffGet` and
-// `setSlot` are mocked at the module boundary so the tests exercise only the screen's contract.
-import { render, screen } from "@testing-library/react";
+// Covers UC-001.AC1's web half — the header band (title + Time step) and the month
+// calendar with a dot on open days and the chosen day's times beside it, all rendered
+// from `GET /ui/api/slots` (no new field) — UC-001.AC11's web half (the EX-WEB-5 empty
+// state with the business phone), the S-009 wiring (clicking a time stores its UTC bounds
+// via `setSlot` and opens P2), the EX-WEB-8 slot-taken banner, and the NFR-6 axe scan on a
+// populated calendar. `bffGet` and `setSlot` are mocked at the module boundary.
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { axe } from "jest-axe";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -42,6 +43,25 @@ interface SlotListResponse {
 
 const PHONE = "01234 567890";
 
+/** One December with two open days, so the calendar shows both in a single month grid. */
+const DAYS: SlotListResponse = {
+  days: [
+    {
+      date: "Tuesday 1 December",
+      times: ["09:00", "09:30"],
+      slots: [
+        { start: "2026-12-01T08:00:00Z", end: "2026-12-01T08:30:00Z" },
+        { start: "2026-12-01T08:30:00Z", end: "2026-12-01T09:00:00Z" },
+      ],
+    },
+    {
+      date: "Wednesday 2 December",
+      times: ["10:00"],
+      slots: [{ start: "2026-12-02T09:00:00Z", end: "2026-12-02T09:30:00Z" }],
+    },
+  ],
+};
+
 beforeEach(() => {
   bffGetMock.mockReset();
   setSlotMock.mockReset();
@@ -61,43 +81,56 @@ function renderSlots(): void {
 }
 
 describe("SlotList", () => {
-  it("[UC-001.AC1] renders the grouped day/time buttons", async () => {
-    bffGetMock.mockResolvedValue({
-      days: [
-        {
-          date: "Monday 30 November",
-          times: ["10:00", "10:30"],
-          slots: [
-            { start: "2026-11-30T09:00:00Z", end: "2026-11-30T09:30:00Z" },
-            { start: "2026-11-30T09:30:00Z", end: "2026-11-30T10:00:00Z" },
-          ],
-        },
-        {
-          date: "Tuesday 1 December",
-          times: ["09:30"],
-          slots: [{ start: "2026-12-01T08:30:00Z", end: "2026-12-01T09:00:00Z" }],
-        },
-      ],
-    } satisfies SlotListResponse);
-
+  it("[UC-001.AC1] AC3 shows the header band (title + Time step) above the calendar", async () => {
+    bffGetMock.mockResolvedValue(DAYS);
     renderSlots();
 
-    expect(await screen.findByText("Monday 30 November")).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { level: 1, name: "Book an appointment" });
+    expect(heading).toBeInTheDocument();
+
+    const steps = screen.getByRole("list", { name: "Booking steps" });
+    const items = within(steps).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("Time");
+    expect(items[0]).toHaveAttribute("aria-current", "step");
+  });
+
+  it("[UC-001.AC1] AC1 renders a calendar with a dot/named button for each open day", async () => {
+    bffGetMock.mockResolvedValue(DAYS);
+    renderSlots();
+
+    // Two open days: their accessible names carry the open-time count.
+    expect(await screen.findByRole("button", { name: /2 times open/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /1 times open/ })).toBeInTheDocument();
+    // The hint repeats the dot's meaning (never the only sign).
+    expect(screen.getByText("Days with a dot have open times.")).toBeInTheDocument();
+  });
+
+  it("[UC-001.AC1] AC1 picking a day reveals that day's times beside the calendar", async () => {
+    const user = userEvent.setup();
+    bffGetMock.mockResolvedValue(DAYS);
+    renderSlots();
+
+    await user.click(await screen.findByRole("button", { name: /2 times open/ }));
+
     expect(
-      screen.getByRole("button", { name: /Monday 30 November, 10:00/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Monday 30 November, 10:30/ }),
+      screen.getByRole("button", { name: /Tuesday 1 December, 09:00/ }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Tuesday 1 December, 09:30/ }),
     ).toBeInTheDocument();
+    // The other day's time is not shown until that day is chosen.
+    expect(
+      screen.queryByRole("button", { name: /Wednesday 2 December, 10:00/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("[UC-001.AC1] shows a loading message while the slot list is fetched", () => {
     bffGetMock.mockImplementation(() => new Promise<SlotListResponse>(() => undefined));
     renderSlots();
+
     expect(screen.getByText(/Finding free times/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Book an appointment" })).toBeInTheDocument();
   });
 
   it("[UC-001.AC11] renders the empty state with the business phone", async () => {
@@ -118,65 +151,52 @@ describe("SlotList", () => {
     ).toBeInTheDocument();
   });
 
-  it("[UC-001.AC6] stores the chosen slot and opens P2", async () => {
+  it("[UC-001.AC6] stores the chosen slot and opens P2 when a time is picked", async () => {
     const user = userEvent.setup();
-    bffGetMock.mockResolvedValue({
-      days: [
-        {
-          date: "Monday 30 November",
-          times: ["10:00"],
-          slots: [{ start: "2026-11-30T09:00:00Z", end: "2026-11-30T09:30:00Z" }],
-        },
-      ],
-    } satisfies SlotListResponse);
+    bffGetMock.mockResolvedValue(DAYS);
 
     renderSlots();
 
-    await user.click(await screen.findByRole("button", { name: /Monday 30 November, 10:00/ }));
+    await user.click(await screen.findByRole("button", { name: /2 times open/ }));
+    await user.click(screen.getByRole("button", { name: /Tuesday 1 December, 09:00/ }));
 
     expect(setSlotMock).toHaveBeenCalledWith({
-      start: "2026-11-30T09:00:00Z",
-      end: "2026-11-30T09:30:00Z",
+      start: "2026-12-01T08:00:00Z",
+      end: "2026-12-01T08:30:00Z",
     });
     expect(await screen.findByText("Your details")).toBeInTheDocument();
   });
 
   it("[UC-001.AC5][EX-WEB-8] shows the slot-taken banner and still refreshes the slot list", async () => {
     takeSlotTakenNoticeMock.mockReturnValue(true);
-    bffGetMock.mockResolvedValue({
-      days: [
-        {
-          date: "Wednesday 2 December",
-          times: ["10:00"],
-          slots: [{ start: "2026-12-02T09:00:00Z", end: "2026-12-02T09:30:00Z" }],
-        },
-      ],
-    } satisfies SlotListResponse);
+    bffGetMock.mockResolvedValue(DAYS);
 
     renderSlots();
 
-    // EX-WEB-8 rendering a banner above the list.
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("This time was just booked, please pick another.");
-    // The list is still re-fetched on mount, so the taken 11:00 slot is omitted.
     expect(bffGetMock).toHaveBeenCalledWith("/slots");
-    expect(await screen.findByText("Wednesday 2 December")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /2 times open/ })).toBeInTheDocument();
   });
 
   it("[UC-001.AC5] shows no banner when the slot-taken notice has not been set", async () => {
-    bffGetMock.mockResolvedValue({
-      days: [
-        {
-          date: "Wednesday 2 December",
-          times: ["10:00"],
-          slots: [{ start: "2026-12-02T09:00:00Z", end: "2026-12-02T09:30:00Z" }],
-        },
-      ],
-    } satisfies SlotListResponse);
+    bffGetMock.mockResolvedValue(DAYS);
 
     renderSlots();
 
-    expect(await screen.findByText("Wednesday 2 December")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /2 times open/ })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("[NFR-6] AC9 a populated calendar passes the axe scan", async () => {
+    bffGetMock.mockResolvedValue(DAYS);
+    const { container } = render(
+      <MemoryRouter initialEntries={["/"]}>
+        <SlotList />
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole("button", { name: /2 times open/ });
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

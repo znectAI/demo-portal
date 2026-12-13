@@ -68,4 +68,14 @@ describe("BookingConfirmation", () => {
 
     expect(await screen.findByText("Pick a time")).toBeInTheDocument();
   });
+
+  it("AC3 shows the P4 header band (title only, no step indicator)", () => {
+    getConfirmationMock.mockReturnValue(CONFIRMED);
+
+    renderConfirmation();
+
+    expect(screen.getByRole("heading", { level: 1, name: /you're booked/i })).toBeInTheDocument();
+    // Steps (Time/Details/Confirm) are only on P1–P3; P4 is done.
+    expect(screen.queryByRole("list", { name: "Booking steps" })).not.toBeInTheDocument();
+  });
 });

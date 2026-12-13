@@ -480,5 +480,8 @@ The first three, and the deletion rule in UC-007, were accepted by Ravi on 2026-
   "mark as handled" action is not in scope.
 - **Assumption — privacy notice wording:** P5's structure is fixed here; its final wording, and
   the name of the national law (R-SEC-2), come from the business before launch.
-- **Assumption — visual style:** none is specified; the web-app story picks one accessible
-  component library and uses it for every screen.
+- **Decided — visual style (ADR-005):** the customer booking screens (P1–P4) use the look of
+  `docs/ui-kit/booking.css` (trimmed, fallback font stacks only, nothing loaded off-site); the
+  owner (O1–O3) and privacy (P5) screens reuse its colours in a centred card. The screens keep
+  their existing component library where that is already used; the booking surfaces are re-styled
+  with the kit's plain classes.

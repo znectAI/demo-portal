@@ -8,7 +8,7 @@
 // and the `booking`/`Turnstile` helpers are mocked at the module boundary, so the tests
 // exercise only the screen's contract: the 201 → P4 happy path, the 409 slot-taken path,
 // the 422 limit and field-error paths, and the 5xx/network unexpected-error path.
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -149,12 +149,14 @@ describe("Review", () => {
   it("renders the review summary from the slot, details and reminder option", async () => {
     renderReview();
 
-    expect(await screen.findByText("Tuesday 1 December, 09:00")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /confirm/i })).toBeInTheDocument();
+    // The slot label (a "When" row) plus the entered details.
+    expect(screen.getAllByText("Tuesday 1 December, 09:00").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("A. Customer")).toBeInTheDocument();
     expect(screen.getByText("customer@example.com")).toBeInTheDocument();
     // Phone and note are both empty, so each renders the "—" placeholder.
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("15 minutes before")).toBeInTheDocument();
+    expect(screen.getAllByText("15 minutes before").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("link", { name: /edit details/i })).toHaveAttribute(
       "href",
       "/book/details",
@@ -357,5 +359,27 @@ describe("Review", () => {
 
     resolveBooking?.({ confirmation: CONFIRMATION });
     expect(await screen.findByText("You're booked")).toBeInTheDocument();
+  });
+
+  it("AC3 shows the header band with the Confirm step current", async () => {
+    renderReview();
+    expect(await screen.findByRole("button", { name: /confirm/i })).toBeInTheDocument();
+
+    expect(screen.getByRole("heading", { level: 1, name: "Check and confirm" })).toBeInTheDocument();
+    const steps = screen.getByRole("list", { name: "Booking steps" });
+    const items = within(steps).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[2]).toHaveTextContent("Confirm");
+    expect(items[2]).toHaveAttribute("aria-current", "step");
+  });
+
+  it("AC4 shows the 'Your appointment' summary card with the slot label and reminder", async () => {
+    renderReview();
+
+    expect(await screen.findByText("Your appointment")).toBeInTheDocument();
+    // The reminder "15 minutes before" now appears twice: in the details list and in the card.
+    expect(screen.getAllByText("15 minutes before").length).toBeGreaterThanOrEqual(2);
+    // The slot label is present (the summary card shows it in place of the old top line).
+    expect(screen.getAllByText("Tuesday 1 December, 09:00").length).toBeGreaterThanOrEqual(1);
   });
 });

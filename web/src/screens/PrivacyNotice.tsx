@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 
+import { PageShell } from "../components/booking/PageShell";
 import { ErrorView } from "../components/ErrorView";
 import { BffError, bffGet } from "../lib/bff";
 
@@ -54,13 +54,7 @@ export function PrivacyNotice(): JSX.Element {
   }, []);
 
   return (
-    <Box component="main">
-      <Typography component="h1" variant="h4">
-        {TITLE}
-      </Typography>
-
-      <Button onClick={() => navigate(-1)}>‹ Back</Button>
-
+    <PageShell title={TITLE} back={<Button onClick={() => navigate(-1)}>‹ Back</Button>}>
       {state.kind === "loading" ? <Typography component="p">{LOADING_MESSAGE}</Typography> : null}
 
       {state.kind === "error" ? (
@@ -83,6 +77,6 @@ export function PrivacyNotice(): JSX.Element {
           </Typography>
         </>
       ) : null}
-    </Box>
+    </PageShell>
   );
 }
