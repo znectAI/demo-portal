@@ -1,6 +1,6 @@
-"""Busy-time poll job (S-015, S2): the 5-minute ``run`` that drives the poll service.
+"""Busy-time poll job (S-015, S2): the 4-minute ``run`` that drives the poll service.
 
-The scheduler (``app.jobs.scheduler``) calls ``run`` every 5 minutes. ``run`` starts its own
+The scheduler (``app.jobs.scheduler``) calls ``run`` every 4 minutes. ``run`` starts its own
 trace, takes the ``busy_time`` advisory lock (P7 "one run at a time"), and when another
 process already holds it logs "skipped" and returns an all-zero ``BusyTimePoll`` without
 building a reader or polling. Otherwise it builds a ``BusyReader`` from the registered
@@ -91,7 +91,7 @@ def make_busy_reader_factory(
 
 
 def run(database_url: str, now: datetime) -> BusyTimePoll:
-    """The P7 5-minute poll: build a reader and delegate to ``poll`` under the lock.
+    """The P7 4-minute poll: build a reader and delegate to ``poll`` under the lock.
 
     Starts its own trace, takes the ``busy_time`` advisory lock, and when another
     process already holds it logs "skipped" and returns an all-zero ``BusyTimePoll``.

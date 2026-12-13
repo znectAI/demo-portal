@@ -1,7 +1,7 @@
 """Customer-facing BFF routes (S-008, S4 / S-009, S2 / S-010, S5).
 
 ``GET /ui/api/slots`` is the P1 slot-list surface: it reads the seeded ``settings`` row
-(S-003), the free/busy intervals from the 5-minute in-memory cache (S-008's store, filled
+(S-003), the free/busy intervals from the 5-minute database-backed cache (S-008's store, filled
 by S-015's poll and read by S-010's fallback), merges the already-Booked appointments
 (S-010) and computes the offerable grid around the current instant, mapped for the browser
 via ``to_slot_list_view`` (EX-WEB-1 / EX-WEB-5). ``GET /ui/api/booking-form`` is the P2
@@ -49,7 +49,7 @@ from app.service.booking import (
     book,
     load_google_credentials,
 )
-from app.service.busy_cache import busy_cache
+from app.service.busy_cache import BusyTimeCache
 
 _BOOKING_FORM_INVALID = "start and end must be RFC 3339 UTC instants (Z or +00:00)"
 _BOOKING_SLOT_INVALID = "slot must be an RFC 3339 UTC instant (Z or +00:00)"
@@ -94,7 +94,7 @@ def _rechecked_busy(settings: Settings, start: datetime, slot_end: datetime, now
     timeout; a disconnected/undecryptable token or any token/freebusy failure keeps the
     cached intervals so Confirm never blocks or 500s on Google.
     """
-    cached = busy_cache.get(now) or []
+    cached = BusyTimeCache(settings.database_url).get(now) or []
     creds = load_google_credentials(
         settings.database_url, settings.encryption_key.get_secret_value()
     )
@@ -130,7 +130,7 @@ def create_web_bff_router(settings: Settings) -> APIRouter:
         # merged into the busy filter inside ``list_slots`` (UC-001.AC2/AC5).
         now = datetime.now(UTC)
         business = slot_list.get_settings(settings.database_url)
-        busy = busy_cache.get(now) or []
+        busy = BusyTimeCache(settings.database_url).get(now) or []
         local_now = now.astimezone(ZoneInfo(business.business_timezone)).replace(tzinfo=None)
 
         offered = slot_list.list_slots(settings.database_url, local_now, busy)

@@ -5,7 +5,7 @@ event through an injected ``Reader`` and turns the result into one of four outco
 ``EventDeleted`` (the event is gone in Google) marks the appointment ``Cancelled``,
 freeing its slot via the INV-1 partial index; a ``EventPresent`` whose ``start``/``end``
 differ from the appointment (exact-instant equality) marks it ``Cancelled`` and adds the
-event's new time to the in-memory free/busy cache; an equal ``EventPresent`` is a no-op;
+event's new time to the database-backed free/busy cache; an equal ``EventPresent`` is a no-op;
 and a ``EventUnavailable`` leaves the appointment untouched and counts one error. Each
 row is read and written in its own transaction so one failing item never stops the run
 (P7).
@@ -21,7 +21,7 @@ from datetime import datetime
 
 from app.repository import db
 from app.repository.appointments import load_synced_booked, mark_cancelled
-from app.service.busy_cache import BusyInterval, busy_cache
+from app.service.busy_cache import BusyInterval, BusyTimeCache
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,7 @@ def poll(database_url: str, reader: Reader, now: datetime) -> EventStatusPoll:
     Loads the candidates via ``load_synced_booked`` (Booked + Synced + non-null event +
     ``end_time > now``), then applies the ``reader``'s result to each one. A deleted
     event cancels the appointment and frees its slot; a moved event also cancels it and
-    adds the event's new ``[start, end]`` to the in-memory busy cache; an unchanged
+    adds the event's new ``[start, end]`` to the database-backed busy cache; an unchanged
     event alters nothing; an unavailable read is counted as an error with the
     appointment left as-is. Every row is a separate transaction, so a failing item
     never aborts the rest of the run (P7).
@@ -70,6 +70,7 @@ def poll(database_url: str, reader: Reader, now: datetime) -> EventStatusPoll:
     with db.transaction(database_url) as conn:
         appointments = load_synced_booked(conn, now)
 
+    cache = BusyTimeCache(database_url)
     checked = deleted = moved = errors = 0
     for appointment in appointments:
         checked += 1
@@ -83,8 +84,8 @@ def poll(database_url: str, reader: Reader, now: datetime) -> EventStatusPoll:
             if (event.start, event.end) != (appointment.start_time, appointment.end_time):
                 with db.transaction(database_url) as conn:
                     mark_cancelled(conn, appointment.reference)
-                busy_cache.put(
-                    (busy_cache.get(now) or []) + [BusyInterval(start=event.start, end=event.end)],
+                cache.put(
+                    (cache.get(now) or []) + [BusyInterval(start=event.start, end=event.end)],
                     now,
                 )
                 moved += 1
