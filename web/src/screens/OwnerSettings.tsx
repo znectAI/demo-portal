@@ -25,11 +25,27 @@ interface SettingsView {
   flaggedCount: number;
 }
 
+/** EX-WEB-4: one flagged appointment in the `/ui/api/settings/flagged` list. */
+interface FlaggedAppointment {
+  name: string;
+  phone: string;
+  email: string;
+  dateTime: string;
+}
+
+/** The `/ui/api/settings/flagged` view model (EX-WEB-4). */
+interface FlaggedView {
+  flaggedAppointments: FlaggedAppointment[];
+}
+
 const TITLE = "Settings";
 const LOADING_MESSAGE = "Loading your settings…";
 const UNEXPECTED_MESSAGE = "Something went wrong. Please try again.";
 const SAVED_MESSAGE = "Settings saved.";
 const CONNECT_PATH = "/ui/api/google-calendar/connect";
+/** The owner-only guidance under the flagged list (screens.md O2 state). */
+const FLAGGED_GUIDANCE =
+  "Your calendar changed after these were booked. Call the customer, or delete the event to cancel.";
 
 /** A short, stable fallback when the runtime lacks `Intl.supportedValuesOf` (Risk note). */
 const FALLBACK_TIME_ZONES = [
@@ -81,6 +97,7 @@ export function OwnerSettings(): JSX.Element {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [flagged, setFlagged] = useState<FlaggedView | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -94,6 +111,16 @@ export function OwnerSettings(): JSX.Element {
         setBusinessPhone(view.settings.businessPhone);
         setBusinessAddress(view.settings.businessAddress);
         setNotificationEmail(view.settings.notificationEmail);
+
+        if (view.flaggedCount > 0) {
+          bffGet<FlaggedView>("/settings/flagged")
+            .then((flaggedView) => {
+              if (!cancelled) setFlagged(flaggedView);
+            })
+            .catch(() => {
+              // A failed flagged read leaves the count ticker; the list stays empty.
+            });
+        }
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -274,7 +301,24 @@ export function OwnerSettings(): JSX.Element {
             </Typography>
             {state.view.flaggedCount === 0 ? (
               <Typography component="p">Nothing to check.</Typography>
-            ) : null}
+            ) : (
+              <>
+                <Box component="ul" sx={{ listStyle: "none", margin: 0, padding: 0 }}>
+                  {(flagged?.flaggedAppointments ?? []).map((appointment, index) => (
+                    <Box
+                      component="li"
+                      key={`${appointment.name}-${appointment.dateTime}-${index}`}
+                    >
+                      <Typography component="p">{appointment.dateTime}</Typography>
+                      <Typography component="p">{appointment.name}</Typography>
+                      <Typography component="p">{appointment.phone}</Typography>
+                      <Typography component="p">{appointment.email}</Typography>
+                    </Box>
+                  ))}
+                </Box>
+                <Typography component="p">{FLAGGED_GUIDANCE}</Typography>
+              </>
+            )}
           </Box>
         </>
       ) : null}
