@@ -15,6 +15,7 @@ Only the repository imports SQLAlchemy (P-ADR-006 rule 4).
 from datetime import datetime
 
 import sqlalchemy as sa
+from sqlalchemy.engine import Connection
 
 from app.canonical.enums import EmailLogStatus, EmailLogType
 from app.canonical.models import EmailLog
@@ -182,3 +183,17 @@ def mark_bounced(database_url: str, email_log_id: int) -> None:
                 .where(tables.email_log.c.id == email_log_id)
                 .values(status=EmailLogStatus.FAILED.value)
             )
+
+
+def delete_by_recipient(conn: Connection, recipient: str) -> int:
+    """Delete every email-log row to ``recipient`` (case-insensitive) and count them (S-023).
+
+    Runs inside the caller's transaction so a privacy delete can remove the email-log rows
+    atomically with the appointment anonymisation and the audit row (X2).
+    """
+    result = conn.execute(
+        sa.delete(tables.email_log).where(
+            sa.func.lower(tables.email_log.c.recipient) == recipient.lower()
+        )
+    )
+    return result.rowcount
