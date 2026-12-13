@@ -62,6 +62,16 @@ class AlertEmail:
     html_body: str
 
 
+@dataclass(frozen=True)
+class ReminderEmail:
+    """The reminder email's recipient, subject and English bodies (UC-002)."""
+
+    to: str
+    subject: str
+    text_body: str
+    html_body: str
+
+
 GoogleSyncAlertStage = Literal["hour", "final"]
 
 
@@ -138,6 +148,42 @@ def to_confirmation_email(
             name="appointment.ics",
             content_type="text/calendar",
             content=_ics_content(appointment, business_phone),
+        ),
+    )
+
+
+def to_reminder_email(
+    *,
+    appointment: Appointment,
+    timezone: str,
+    business_phone: str,
+    business_address: str,
+) -> ReminderEmail:
+    """Map an appointment to its reminder email (UC-002).
+
+    The bodies show the start in the business time zone (the same ``%A %-d %B at %H:%M``
+    shape as the confirmation) and name the business address, the business phone and the
+    reference, so the customer knows where and when to attend.
+    """
+    local = _local_time(appointment.start_time, timezone)
+    when = local.strftime("%A %-d %B at %H:%M")
+    day_month = local.strftime("%A %-d %B")
+    clock = local.strftime("%H:%M")
+
+    return ReminderEmail(
+        to=appointment.customer_email,
+        subject="Your appointment reminder",
+        text_body=(
+            f"Your appointment is on {when}.\n"
+            f"Location: {business_address}.\n"
+            f"Questions? Call {business_phone}.\n"
+            f"Reference {appointment.reference}."
+        ),
+        html_body=(
+            f"<p>Your appointment is on {day_month} at <b>{clock}</b>.</p>"
+            f"<p>Location: {business_address}.</p>"
+            f"<p>Questions? Call {business_phone}.</p>"
+            f"<p>Reference {appointment.reference}.</p>"
         ),
     )
 
