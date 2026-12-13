@@ -36,6 +36,7 @@ from pydantic_settings import BaseSettings
 from app.config import Settings
 from app.integrations import google_calendar as gcal
 from app.integrations.email_service import EMAIL_CHANNEL, EmailServiceSender
+from app.jobs import outbox
 from app.jobs.outbox import register_sender
 from app.main import create_app
 from app.repository import tables
@@ -249,6 +250,19 @@ def _email_ok(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"ok": True})
 
 
+def _restore_email_sender(previous: object | None) -> None:
+    """Put the email channel back the way ``create_app`` wired it (test isolation).
+
+    ``run_local_scenario`` swaps in a 200 ``MockTransport`` sender for the duration of
+    the run; restoring the previous registration keeps the module-level sender registry
+    from leaking that fake into later tests in the same process.
+    """
+    if previous is None:
+        outbox._registry.pop(EMAIL_CHANNEL, None)
+    else:
+        outbox._registry[EMAIL_CHANNEL] = previous
+
+
 def build_report(
     options: LoadTestOptions, samples: ScenarioSamples, duration_s: float
 ) -> LoadTestReport:
@@ -432,7 +446,9 @@ def run_local_scenario(
 
     settings = Settings(database_url=database_url, encryption_key=encryption_key)
     app = create_app(settings)
-    # Replace the email channel wired by ``create_app`` with a never-outs failing sender.
+    # Replace the email channel wired by ``create_app`` with a never-outs failing sender,
+    # recording the registration it displaced so the run ends without leaking the fake.
+    previous_email_sender = outbox._registry.get(EMAIL_CHANNEL)
     register_sender(
         EMAIL_CHANNEL,
         EmailServiceSender(
@@ -444,6 +460,7 @@ def run_local_scenario(
     )
 
     with ExitStack() as stack:
+        stack.callback(_restore_email_sender, previous_email_sender)
         # Leave any caller-installed fakes in place (the recording fakes a test wires), and only
         # substitute our own when the real Google functions are still bound.
         if gcal.recheck_access_token is _ORIGINAL_RECHECK_ACCESS_TOKEN:
