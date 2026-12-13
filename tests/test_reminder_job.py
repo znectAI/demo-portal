@@ -140,7 +140,9 @@ def _appointment(url: str, reference: str) -> dict:
         return dict(
             conn.execute(
                 sa.select(tables.appointments).where(tables.appointments.c.reference == reference)
-            ).mappings().one()
+            )
+            .mappings()
+            .one()
         )
 
 

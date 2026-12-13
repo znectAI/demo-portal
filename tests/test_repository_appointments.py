@@ -467,9 +467,11 @@ def test_fail_expired_reminders_counts_and_flips_pending_past_start(applied_migr
     assert flipped == 1
 
     with sa.create_engine(applied_migrations).connect() as conn:
-        rows = conn.execute(
-            sa.select(tables.appointments).order_by(tables.appointments.c.reference)
-        ).mappings().all()
+        rows = (
+            conn.execute(sa.select(tables.appointments).order_by(tables.appointments.c.reference))
+            .mappings()
+            .all()
+        )
     by_ref = {row["reference"]: row["reminder_status"] for row in rows}
     assert by_ref["APT-0001"] == "Failed"
     assert by_ref["APT-0002"] == "Pending"  # reminder_choice "none"
