@@ -118,9 +118,7 @@ def test_slots_filters_owner_busy_times_written_by_another_instance(applied_migr
     start = datetime.fromisoformat(target.replace("Z", "+00:00"))
     now = datetime.now(UTC)
     # The scheduler process wrote the owner's busy span through its own cache instance.
-    BusyTimeCache(applied_migrations).put(
-        [BusyInterval(start, start + timedelta(minutes=30))], now
-    )
+    BusyTimeCache(applied_migrations).put([BusyInterval(start, start + timedelta(minutes=30))], now)
 
     with _client(applied_migrations) as client:
         offered_after = {
