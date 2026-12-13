@@ -489,3 +489,30 @@ def to_privacy_delete_result_view(
             f"{email_log_deleted} sent-email records for {email}."
         )
     }
+
+
+# --- S-015 flagged-appointments view (EX-WEB-4) ---
+
+
+def to_flagged_appointments_view(*, appointments, timezone: str) -> dict:
+    """Map the upcoming flagged appointments to the EX-WEB-4 view model.
+
+    ``appointments`` is a list of dicts with ``customer_name``, ``customer_phone``,
+    ``customer_email`` and ``start_time`` (the canonical ``Appointment.model_dump()`` or
+    the spec's plain-input dict). Each row passes the customer's name/phone/email through
+    verbatim — ``phone`` as ``""`` when the customer left none — and re-expresses the UTC
+    ``start_time`` in the business ``timezone`` as ``"Weekday D Month, HH:MM"``.
+    """
+    zone = ZoneInfo(timezone)
+    rows = []
+    for appointment in appointments:
+        local = _as_aware(appointment["start_time"]).astimezone(zone)
+        rows.append(
+            {
+                "name": appointment["customer_name"],
+                "phone": _or_empty(appointment.get("customer_phone")),
+                "email": appointment["customer_email"],
+                "dateTime": f"{local:%A} {local.day} {local:%B}, {local:%H:%M}",
+            }
+        )
+    return {"flaggedAppointments": rows}

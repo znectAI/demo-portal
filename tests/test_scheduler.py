@@ -233,17 +233,20 @@ def test_ac4_registered_jobs_names_and_schedules():
     jobs = sched.REGISTERED_JOBS
 
     # S-016 appends ``event_status`` at a 5-minute interval so a deletion is seen within
-    # the 15-minute window, and S-017 appends ``reminder`` at a 1-minute interval so a
-    # reminder goes out within 2 minutes of its due time (NFR-4).
+    # the 15-minute window, S-015 appends ``busy_time`` at a 5-minute interval so the
+    # free/busy cache is refreshed and affected appointments flagged, and S-017 appends
+    # ``reminder`` at a 1-minute interval so a reminder goes out within 2 minutes of its
+    # due time (NFR-4).
     assert [j.name for j in jobs] == [
         "outbox",
         "daily_update",
         "retention",
         "event_status",
+        "busy_time",
         "reminder",
     ]
 
-    outbox, daily, retention, event_status, reminder = jobs
+    outbox, daily, retention, event_status, busy_time, reminder = jobs
     assert outbox.interval == timedelta(seconds=60)
     assert outbox.daily_at is None
     assert daily.interval is None
@@ -252,6 +255,8 @@ def test_ac4_registered_jobs_names_and_schedules():
     assert retention.daily_at == "03:00"
     assert event_status.interval == timedelta(minutes=5)
     assert event_status.daily_at is None
+    assert busy_time.interval == timedelta(minutes=5)
+    assert busy_time.daily_at is None
     assert reminder.interval == timedelta(minutes=1)
     assert reminder.daily_at is None
 
