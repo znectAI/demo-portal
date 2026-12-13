@@ -10,8 +10,10 @@ Add a load-test tool (`python -m app.loadtest`) that drives `GET /ui/api/slots` 
 `POST /ui/api/bookings` from 100 concurrent virtual visitors and up to 200 bookings, reports the
 95th-percentile response times against NFR-2's limits (slot list 1500 ms, Confirm 2000 ms
 including the free/busy re-check) and the NFR-3 capacity numbers, and always labels its output as
-indicative only (never R-TEST-2 go-live evidence). It depends on S-010 (issue #46), for which the
-two endpoints already exist; nothing under `specs/` changes.
+indicative only (never R-TEST-2 go-live evidence). The check fails on any errored slot-list or
+Confirm request or a missing timing sample, and `--local` refuses to run against a database that
+already holds data. It depends on S-010 (issue #46), for which the two endpoints already exist;
+nothing under `specs/` changes.
 
 ## Interfaces
 Tests are written against these before the code exists.
@@ -31,15 +33,24 @@ Tests are written against these before the code exists.
   samples; `None` for an empty sequence.
 - `@dataclass(frozen=True) class LoadTestReport` — `target`, `visitors`, `bookings`, `percentile`,
   `slot_list_requests`, `slot_list_errors`, `slot_list_p95_ms: float | None`, `confirm_successes`,
-  `confirm_errors`, `confirm_p95_ms: float | None`, `duration_s`, and the checks `slot_list_ok`
-  (p95 < 1500), `confirm_ok` (p95 < 2000), `capacity_ok` (`confirm_successes == bookings`) and
-  `ok` (all three; a `None` p95 passes rather than fails an under-sampled run).
+  `confirm_errors`, `confirm_p95_ms: float | None`, `duration_s`, and the derived checks
+  `slot_list_ok` (`slot_list_errors == 0 and slot_list_p95_ms is not None and
+  slot_list_p95_ms < SLOT_LIST_P95_LIMIT_MS`), `confirm_ok` (`confirm_errors == 0 and
+  confirm_p95_ms is not None and confirm_p95_ms < CONFIRM_P95_LIMIT_MS`), `capacity_ok`
+  (`confirm_successes == bookings`) and `ok` (`slot_list_ok and confirm_ok and capacity_ok`). A
+  `None` p95 (no timing samples) or any error makes its check fail.
 - `build_report(options: LoadTestOptions, samples: ScenarioSamples, duration_s: float) ->
   LoadTestReport` — aggregates the samples into the report and applies the three checks.
 - `check(report: LoadTestReport) -> bool` — returns `report.ok`.
 - `CAVEAT = "Indicative local/staging measurement only — not R-TEST-2 go-live evidence."`.
 - `render_report(report: LoadTestReport) -> str` — human-readable numbers; its last line is
   exactly `CAVEAT`.
+- `class LocalRunRefused(Exception)` — raised by the `--local` pre-flight when the database
+  already holds an appointment or a Google connection; message ends "...use an empty, disposable
+  database.".
+- `ensure_empty_database(database_url: str) -> None` — counts rows in `appointments` and
+  `google_connection` via SQLAlchemy/`app.repository.tables`; raises `LocalRunRefused` if either
+  is non-zero, changing nothing.
 - `async run_scenario(client: httpx.AsyncClient, options: LoadTestOptions,
   slot_starts: Sequence[str]) -> ScenarioSamples` — the shared driver: `visitors` concurrent
   slot-list GETs, then `bookings` Confirm POSTs across `visitors` concurrent workers; each sample
@@ -52,9 +63,10 @@ Tests are written against these before the code exists.
   `httpx.AsyncClient(base_url=options.base_url)`, collects slots, runs `run_scenario` against a live
   instance; it talks only to the portal's BFF, never to Google/email directly.
 - `run_local_scenario(options: LoadTestOptions, *, database_url: str, encryption_key: str) ->
-  LoadTestReport` — the simulated local run: build `create_app(Settings(...))`, then fake both
-  integrations at the boundary — re-register the email channel with an `EmailServiceSender` whose
-  `httpx.Client` uses a 200 `httpx.MockTransport`; monkeypatch
+  LoadTestReport` — calls `ensure_empty_database(database_url)` first (refusing on any existing
+  data), then builds `create_app(Settings(...))` and fakes both integrations at the boundary:
+  re-register the email channel with an `EmailServiceSender` whose `httpx.Client` uses a 200
+  `httpx.MockTransport`; monkeypatch
   `app.integrations.google_calendar.recheck_access_token`/`recheck_freebusy` to a fixed token / the
   cached intervals (after seeding a connected `google_connection` via `encrypt_secret`), so Confirm
   exercises the free/busy re-check without calling real Google. Drive `run_scenario` through one
@@ -68,12 +80,13 @@ Tests are written against these before the code exists.
   (default 200), `--percentile` (default 95), `--check`. Exactly one of `--base-url` / `--local`
   must run; `--local` requires `DATABASE_URL` and `ENCRYPTION_KEY` (and a migrated DB with a seeded
   `settings` row). Prints `render_report(...)` to stdout (which always ends with `CAVEAT`). Exit 0
-  normally; exit 1 when `--check` and `check(report)` is False; exit 2 on usage/config error.
+  normally; exit 1 when `--check` and `check(report)` is False; exit 2 on usage/config error or
+  when `--local` is refused (`LocalRunRefused`, message printed to stderr, nothing changed).
 
 ## Files to change
 - `app/loadtest/__init__.py` — **new**: re-export `LoadTestOptions`, `LoadTestReport`,
   `LoadTestSettings`, `percentile`, `build_report`, `check`, `render_report`, `run_http_scenario`,
-  `run_local_scenario` and the limit constants.
+  `run_local_scenario`, `ensure_empty_database`, `LocalRunRefused` and the limit constants.
 - `app/loadtest/scenario.py` — **new**: everything in the Interfaces section above.
 - `app/loadtest/__main__.py` — **new**: the `python -m app.loadtest` argparse CLI.
 - `tests/test_loadtest.py` — **new**: the tests below.
@@ -82,24 +95,28 @@ Tests are written against these before the code exists.
 
 ## Size
 Files: 5 (3 source + 1 test + `.env.example`)
-Diff lines: ~330 (tests included)
+Diff lines: ~340 (tests included)
 
 ## Steps
 ```yaml
 - id: S1
-  title: Report, scenario and simulated local run
+  title: Report, scenario, local pre-flight and simulated local run
   depends_on: []
   files: [app/loadtest/__init__.py, app/loadtest/scenario.py]
-  done_when: "percentile/build_report/render_report/check behave per the contract and
+  done_when: "percentile/build_report/render_report/check behave per the contract (a check
+    fails on any errored request or a missing sample); ensure_empty_database raises
+    LocalRunRefused only when an appointment or google_connection row exists; and
     run_local_scenario reports confirm_successes == bookings with Google and email faked at the
-    HTTP boundary (never real Google/email); run_http_scenario collects samples from a live base URL."
+    HTTP boundary (never real Google/email); run_http_scenario collects samples from a live base
+    URL."
 
 - id: S2
   title: CLI entry point and settings
   depends_on: [S1]
   files: [app/loadtest/__main__.py, .env.example]
-  done_when: "python -m app.loadtest --local and --base-url X both print a report ending in CAVEAT,
-    --check exits 0/1 on pass/fail, and LoadTestSettings reads LOADTEST_* from the environment."
+  done_when: "python -m app.loadtest --local and --base-url X both print a report ending in
+    CAVEAT, --check exits 0/1 on pass/fail, --local against a non-empty database exits 2 with the
+    empty-disposable-database message, and LoadTestSettings reads LOADTEST_* from the environment."
 ```
 
 ## Acceptance criteria
@@ -117,8 +134,12 @@ Diff lines: ~330 (tests included)
    2-upcoming-per-email limit don't interfere) and `capacity_ok` is True.
 5. The rendered output always ends with the indicative-only `CAVEAT` line, never presenting the
    numbers as R-TEST-2 go-live evidence.
-6. `--check` exits 1 when any NFR-2/NFR-3 threshold fails (slot-list p95 ≥ 1500 ms, Confirm p95 ≥
-   2000 ms, or fewer than `bookings` Confirm successes) and 0 otherwise.
+6. **[NFR-2, NFR-3]** The check fails — and `--check` exits 1 — when any slot-list or Confirm
+   request errored, when either phase has no timing samples, or when a percentile breaches its
+   NFR-2 limit or fewer than `bookings` Confirms succeed; it exits 0 only when all pass.
+7. **[NFR-3]** `--local` refuses to run, changing nothing, and tells the operator to use an empty,
+   disposable database when the target database already holds any appointment or Google
+   connection.
 
 ## Test plan
 - AC1 — `tests/test_loadtest.py::test_percentile_nearest_rank` and
@@ -140,20 +161,27 @@ Diff lines: ~330 (tests included)
 - AC5 — `tests/test_loadtest.py::test_render_report_ends_with_caveat`: `render_report(...)` output
   ends with `CAVEAT`.
 - AC6 — `tests/test_loadtest.py::test_check_gate` (`@pytest.mark.req("NFR-2", "NFR-3")`): a
-  synthetic report that trips each threshold → `check` False; a passing report → True; `main` with
-  `--check` returns 0/1 accordingly.
+  synthetic report that trips each threshold, carries a `slot_list_error`/`confirm_error`, or has a
+  `None` p95 → `check` False; a clean passing report → True; `main --check` returns 0/1 accordingly.
+- AC7 — `tests/test_loadtest.py::test_local_refuses_on_nonempty_database`
+  (`@pytest.mark.req("NFR-3")`): a seeded appointment → `ensure_empty_database` raises
+  `LocalRunRefused`; a seeded `google_connection` → raises; an empty DB → no raise; `main
+  --local` against the non-empty DB exits 2 with the "empty, disposable database" message.
 
 ## Risks and assumptions
 - Local numbers are indicative only (developer machine, faked Google/email); the CAVEAT is the only
   guard, so the tool has no flag that marks output as go-live evidence.
 - The default scenario assumes the standard 30-minute-slot setup offers more distinct slots than 200
-  (≈300 weekday slots over 30 days), so `bookings <= len(slot_starts)`; a 409 records as a Confirm
-  error rather than masking a shortfall.
+  (≈300 weekday slots over 30 days), so `bookings <= len(slot_starts)`; a 409 counts as a Confirm
+  error (and now fails the check) rather than masking a shortfall.
 - NFR-9's 10/hour/IP rate limit is not under test here; the local run sidesteps it with a distinct
   source address per visitor, mirroring the distinct-visitor staging traffic NFR-3 describes.
 - `run_http_scenario` against a live URL cannot fake that target's Google/email; staging safety
   comes from testing.md's environment (separate Google test account, email sandbox), not from this
   tool — which only ever calls the portal's BFF.
+- The `--local` pre-flight reads `appointments`/`google_connection` with SQLAlchemy directly from
+  `app.loadtest`, which is outside the layering contract (the forbidden-owner contracts name only
+  the listed layers), so no `.importlinter` change is needed.
 - If `Slots`/`bookings` paths or view shapes change (S-026), only the constants in
   `LoadTestOptions`/`booking_payload` need updating.
 - No new runtime dependency: `httpx`, `asyncio` (stdlib) and `pydantic-settings` are already
