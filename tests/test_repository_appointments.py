@@ -24,11 +24,14 @@ from app.canonical import (
 from app.repository import tables
 from app.repository.appointments import (
     AppointmentConflict,
+    claim_due_reminders,
     count_upcoming_booked,
+    fail_expired_reminders,
     insert_appointment,
     load_booked_intervals,
     load_synced_booked,
     mark_cancelled,
+    mark_reminder_status,
     next_reference,
 )
 
@@ -290,3 +293,186 @@ def test_mark_cancelled_frees_slot(applied_migrations):
             # The INV-1 partial index and the Booked-only exclusion constraint free the
             # slot, so a fresh Booked appointment can take the same start again.
             insert_appointment(conn, _appointment("APT-0002", start))
+
+
+# ---------------------------------------------------------------- S-017: reminder claim/write
+
+
+def _insert_reminder_row(
+    url: str,
+    reference: str,
+    start_time: datetime,
+    *,
+    reminder_choice: str = "15_min",
+    reminder_status: str = "Pending",
+    status: str = "Booked",
+    created_at: datetime | None = None,
+) -> None:
+    """Insert one appointment row with the reminder columns controlled directly."""
+    created_at = created_at if created_at is not None else datetime(2026, 11, 1, tzinfo=UTC)
+    with sa.create_engine(url).connect() as conn:
+        with conn.begin():
+            conn.execute(
+                sa.insert(tables.appointments).values(
+                    reference=reference,
+                    start_time=start_time,
+                    end_time=start_time + timedelta(minutes=30),
+                    status=status,
+                    customer_name="A. Customer",
+                    customer_email="customer@example.com",
+                    customer_phone=None,
+                    note=None,
+                    reminder_choice=reminder_choice,
+                    reminder_status=reminder_status,
+                    created_at=created_at,
+                    google_event_id=None,
+                    google_sync_status="Pending",
+                    flagged=False,
+                )
+            )
+
+
+def test_claim_due_reminders_filters_and_orders(applied_migrations):
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+    # Due, ordered by due time ascending: 24_hours (now-14h), 1_hour (now-15m), 15_min (now).
+    _insert_reminder_row(
+        applied_migrations,
+        "APT-0001",
+        now + timedelta(hours=10),
+        reminder_choice="24_hours",
+    )
+    _insert_reminder_row(
+        applied_migrations,
+        "APT-0002",
+        now + timedelta(minutes=45),
+        reminder_choice="1_hour",
+    )
+    _insert_reminder_row(applied_migrations, "APT-0003", now + timedelta(minutes=15))
+    # Excluded: not yet due (15_min at start +2h).
+    _insert_reminder_row(applied_migrations, "APT-0004", now + timedelta(hours=2))
+    # Excluded: "none" is never a reminder.
+    _insert_reminder_row(
+        applied_migrations,
+        "APT-0005",
+        now + timedelta(hours=3),
+        reminder_choice="none",
+    )
+    # Excluded: not Booked (the event was deleted).
+    _insert_reminder_row(
+        applied_migrations,
+        "APT-0006",
+        now + timedelta(minutes=16),
+        status="Cancelled",
+    )
+    # Excluded: already Sent, though otherwise due (24_hours at start +24h).
+    _insert_reminder_row(
+        applied_migrations,
+        "APT-0007",
+        now + timedelta(hours=24),
+        reminder_choice="24_hours",
+        reminder_status="Sent",
+    )
+    # Excluded: already started (start_time <= now).
+    _insert_reminder_row(applied_migrations, "APT-0008", now - timedelta(minutes=30))
+
+    with sa.create_engine(applied_migrations).connect() as conn:
+        with conn.begin():
+            claimed = claim_due_reminders(conn, now, limit=100)
+
+    assert [a.reference for a in claimed] == ["APT-0001", "APT-0002", "APT-0003"]
+    assert all(a.status == AppointmentStatus.BOOKED for a in claimed)
+    assert all(a.reminder_status == ReminderStatus.PENDING for a in claimed)
+    # The mapper derives each reminder_due_time from start_time and reminder_choice.
+    assert [a.reminder_due_time for a in claimed] == [
+        now - timedelta(hours=14),
+        now - timedelta(minutes=15),
+        now,
+    ]
+
+
+def test_claim_due_reminders_skip_locked_under_open_transaction(applied_migrations):
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    _insert_reminder_row(applied_migrations, "APT-0001", now + timedelta(minutes=15))
+
+    engine = sa.create_engine(applied_migrations)
+    with engine.connect() as conn1:
+        with conn1.begin():
+            assert [a.reference for a in claim_due_reminders(conn1, now, limit=1)] == ["APT-0001"]
+            # A second connection skips the still-locked row and claims nothing.
+            with engine.connect() as conn2:
+                with conn2.begin():
+                    assert claim_due_reminders(conn2, now, limit=1) == []
+
+    # Once the lock is released the (still Pending) row is claimable again.
+    with engine.connect() as conn3:
+        with conn3.begin():
+            assert [a.reference for a in claim_due_reminders(conn3, now, limit=1)] == ["APT-0001"]
+
+
+def test_mark_reminder_status_flips_one_row(applied_migrations):
+    start = datetime(2026, 12, 1, 14, 0, tzinfo=UTC)
+    _insert_reminder_row(applied_migrations, "APT-0001", start)
+    _insert_reminder_row(applied_migrations, "APT-0002", start + timedelta(hours=1))
+
+    with sa.create_engine(applied_migrations).connect() as conn:
+        with conn.begin():
+            mark_reminder_status(conn, "APT-0002", ReminderStatus.SENT)
+
+    with sa.create_engine(applied_migrations).connect() as conn:
+        one = conn.execute(
+            sa.select(tables.appointments.c.reminder_status).where(
+                tables.appointments.c.reference == "APT-0001"
+            )
+        ).scalar_one()
+        two = conn.execute(
+            sa.select(tables.appointments.c.reminder_status).where(
+                tables.appointments.c.reference == "APT-0002"
+            )
+        ).scalar_one()
+
+    assert one == "Pending"
+    assert two == "Sent"
+
+
+def test_fail_expired_reminders_counts_and_flips_pending_past_start(applied_migrations):
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    # Will flip: Booked + Pending + non-none and already started.
+    _insert_reminder_row(applied_migrations, "APT-0001", now - timedelta(minutes=10))
+    # Excluded: "none", already Sent, Cancelled, or still future.
+    _insert_reminder_row(
+        applied_migrations,
+        "APT-0002",
+        now - timedelta(minutes=40),
+        reminder_choice="none",
+    )
+    _insert_reminder_row(
+        applied_migrations,
+        "APT-0003",
+        now - timedelta(hours=1),
+        reminder_status="Sent",
+    )
+    _insert_reminder_row(
+        applied_migrations,
+        "APT-0004",
+        now - timedelta(hours=2),
+        status="Cancelled",
+    )
+    _insert_reminder_row(applied_migrations, "APT-0005", now + timedelta(hours=1))
+
+    with sa.create_engine(applied_migrations).connect() as conn:
+        with conn.begin():
+            flipped = fail_expired_reminders(conn, now)
+
+    assert flipped == 1
+
+    with sa.create_engine(applied_migrations).connect() as conn:
+        rows = conn.execute(
+            sa.select(tables.appointments).order_by(tables.appointments.c.reference)
+        ).mappings().all()
+    by_ref = {row["reference"]: row["reminder_status"] for row in rows}
+    assert by_ref["APT-0001"] == "Failed"
+    assert by_ref["APT-0002"] == "Pending"  # reminder_choice "none"
+    assert by_ref["APT-0003"] == "Sent"  # already Sent
+    assert by_ref["APT-0004"] == "Pending"  # not Booked
+    assert by_ref["APT-0005"] == "Pending"  # not started
