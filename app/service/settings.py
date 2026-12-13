@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from app.canonical.enums import AuditEventType
-from app.canonical.models import GoogleConnection, Settings
+from app.canonical.models import Appointment, GoogleConnection, Settings
 from app.repository import audit, db
 from app.repository import owner_settings as owner_settings_repo
 from app.repository import settings as settings_repo
@@ -64,6 +64,16 @@ def _is_valid_timezone(value: str) -> bool:
     except (ValueError, KeyError):
         return False
     return True
+
+
+def list_flagged_appointments(database_url: str, now: datetime) -> list[Appointment]:
+    """Return the owner's upcoming flagged appointments (S-015 / EX-WEB-4).
+
+    A thin wrapper over ``owner_settings_repo.load_flagged_upcoming``: the Booked,
+    flagged, still-upcoming rows in ``start_time, reference`` order.
+    """
+    with db.transaction(database_url) as conn:
+        return owner_settings_repo.load_flagged_upcoming(conn, now)
 
 
 def get_settings_view(database_url: str) -> SettingsViewData:
