@@ -11,11 +11,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from app.loadtest import CAVEAT, LoadTestReport, LoadTestSettings
-from app.loadtest import __main__ as cli
 from cryptography.fernet import Fernet
 
 from app.api.rate_limit import booking_rate_limiter
+from app.loadtest import CAVEAT, LoadTestReport, LoadTestSettings
+from app.loadtest import __main__ as cli
 from app.repository import tables
 from app.service.busy_cache import busy_cache
 
