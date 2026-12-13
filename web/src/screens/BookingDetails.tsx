@@ -10,8 +10,9 @@ import Link from "@mui/material/Link";
 import Radio from "@mui/material/Radio";
 import RadioGroup from "@mui/material/RadioGroup";
 import TextField from "@mui/material/TextField";
-import Typography from "@mui/material/Typography";
 
+import { HeaderBand } from "../components/booking/HeaderBand";
+import { SummaryCard } from "../components/booking/SummaryCard";
 import { ErrorView } from "../components/ErrorView";
 import { BffError, bffGet } from "../lib/bff";
 import { getDetails, getSlot, setDetails } from "../lib/booking";
@@ -127,6 +128,7 @@ export function BookingDetails(): JSX.Element {
   const reminderOptions = view?.reminderOptions ?? DEFAULT_REMINDER_OPTIONS;
   const defaultReminder = reminderOptions.find((option) => option.default)?.value ?? "";
   const effectiveReminder = reminder === "" ? defaultReminder : reminder;
+  const reminderLabel = reminderOptions.find((option) => option.value === effectiveReminder)?.label ?? "";
   const fieldErrors = state.kind === "error" ? state.fieldErrors : clientErrors;
   const isFieldErrorState =
     state.kind === "error" && Object.keys(state.fieldErrors).length > 0;
@@ -178,115 +180,126 @@ export function BookingDetails(): JSX.Element {
   }
 
   return (
-    <Box component="main">
-      <Typography component="h1" variant="h4">
-        {TITLE}
-      </Typography>
+    <div className="bk-page">
+      <div className="bk-container">
+        <HeaderBand title={TITLE} step="details" />
 
-      {state.kind === "loading" ? <Typography component="p">{LOADING_MESSAGE}</Typography> : null}
+        <div className="bk-layout">
+          <main className="bk-card bk-main">
+            {state.kind === "loading" ? (
+              <p className="bk-muted" aria-live="polite">
+                {LOADING_MESSAGE}
+              </p>
+            ) : null}
 
-      {state.kind === "error" && !isFieldErrorState ? (
-        <ErrorView
-          error={{
-            kind: "unexpected",
-            reference: state.reference,
-            message: UNEXPECTED_MESSAGE,
-          }}
-        />
-      ) : null}
-
-      {slot !== null && showForm ? (
-        <>
-          <Link href="/" underline="hover">
-            ‹ Change time
-          </Link>
-          {view ? <Typography component="p">{view.slotLabel}</Typography> : null}
-
-          <Box component="form" onSubmit={handleSubmit} noValidate>
-            <Box>
-              <TextField
-                id="booking-name"
-                inputRef={nameRef}
-                label="Name"
-                value={values.name}
-                onChange={(event) => setValue("name", event.target.value)}
-                error={fieldErrors.name !== undefined}
-                helperText={fieldErrors.name ?? undefined}
-                required
+            {state.kind === "error" && !isFieldErrorState ? (
+              <ErrorView
+                error={{
+                  kind: "unexpected",
+                  reference: state.reference,
+                  message: UNEXPECTED_MESSAGE,
+                }}
               />
-            </Box>
-            <Box>
-              <TextField
-                id="booking-email"
-                inputRef={emailRef}
-                label="Email"
-                type="email"
-                autoComplete="email"
-                value={values.email}
-                onChange={(event) => setValue("email", event.target.value)}
-                error={fieldErrors.email !== undefined}
-                helperText={fieldErrors.email ?? undefined}
-                required
-              />
-            </Box>
-            <Box>
-              <TextField
-                id="booking-phone"
-                label="Phone (optional)"
-                type="tel"
-                autoComplete="tel"
-                value={values.phone}
-                onChange={(event) => setValue("phone", event.target.value)}
-              />
-            </Box>
-            <Box>
-              <TextField
-                id="booking-note"
-                inputRef={noteRef}
-                label="Note (optional)"
-                multiline
-                inputProps={{ maxLength: noteMaxLength }}
-                value={values.note}
-                onChange={(event) => setValue("note", event.target.value)}
-                error={fieldErrors.note !== undefined}
-                helperText={fieldErrors.note ?? undefined}
-              />
-              <Typography component="p">
-                {values.note.length} / {noteMaxLength}
-              </Typography>
-            </Box>
+            ) : null}
 
-            <FormControl>
-              <FormLabel id="booking-reminder-label">Reminder</FormLabel>
-              <RadioGroup
-                aria-labelledby="booking-reminder-label"
-                value={effectiveReminder}
-                onChange={(event) => setReminder(event.target.value)}
-              >
-                {reminderOptions.map((option) => (
-                  <FormControlLabel
-                    key={option.value}
-                    value={option.value}
-                    control={<Radio />}
-                    label={option.label}
+            {slot !== null && showForm ? (
+              <>
+                <Link href="/" underline="hover">
+                  ‹ Change time
+                </Link>
+
+                <Box component="form" onSubmit={handleSubmit} noValidate className="bk-form">
+                  <Box className="bk-form__row">
+                    <TextField
+                      id="booking-name"
+                      inputRef={nameRef}
+                      label="Name"
+                      value={values.name}
+                      onChange={(event) => setValue("name", event.target.value)}
+                      error={fieldErrors.name !== undefined}
+                      helperText={fieldErrors.name ?? undefined}
+                      fullWidth
+                      required
+                    />
+                    <TextField
+                      id="booking-email"
+                      inputRef={emailRef}
+                      label="Email"
+                      type="email"
+                      autoComplete="email"
+                      value={values.email}
+                      onChange={(event) => setValue("email", event.target.value)}
+                      error={fieldErrors.email !== undefined}
+                      helperText={fieldErrors.email ?? undefined}
+                      fullWidth
+                      required
+                    />
+                  </Box>
+                  <TextField
+                    id="booking-phone"
+                    label="Phone (optional)"
+                    type="tel"
+                    autoComplete="tel"
+                    value={values.phone}
+                    onChange={(event) => setValue("phone", event.target.value)}
                   />
-                ))}
-              </RadioGroup>
-            </FormControl>
+                  <Box className="bk-field">
+                    <TextField
+                      id="booking-note"
+                      inputRef={noteRef}
+                      label="Note (optional)"
+                      multiline
+                      inputProps={{ maxLength: noteMaxLength }}
+                      value={values.note}
+                      onChange={(event) => setValue("note", event.target.value)}
+                      error={fieldErrors.note !== undefined}
+                      helperText={fieldErrors.note ?? undefined}
+                    />
+                    <span className="bk-count">
+                      {values.note.length} / {noteMaxLength}
+                    </span>
+                  </Box>
 
-            <Typography component="p">
-              We use your details only for this appointment.{" "}
-              <Link href={view?.privacyNoticeUrl ?? "/privacy"} underline="hover">
-                Privacy notice
-              </Link>
-            </Typography>
+                  <FormControl>
+                    <FormLabel id="booking-reminder-label">Reminder</FormLabel>
+                    <RadioGroup
+                      aria-labelledby="booking-reminder-label"
+                      value={effectiveReminder}
+                      onChange={(event) => setReminder(event.target.value)}
+                    >
+                      {reminderOptions.map((option) => (
+                        <FormControlLabel
+                          key={option.value}
+                          value={option.value}
+                          control={<Radio />}
+                          label={option.label}
+                        />
+                      ))}
+                    </RadioGroup>
+                  </FormControl>
 
-            <Button type="submit" variant="contained">
-              Continue
-            </Button>
-          </Box>
-        </>
-      ) : null}
-    </Box>
+                  <p className="bk-muted">
+                    We use your details only for this appointment.{" "}
+                    <Link href={view?.privacyNoticeUrl ?? "/privacy"} underline="hover">
+                      Privacy notice
+                    </Link>
+                  </p>
+
+                  <Button type="submit" variant="contained">
+                    Continue
+                  </Button>
+                </Box>
+              </>
+            ) : null}
+          </main>
+
+          {slot !== null && showForm ? (
+            <aside className="bk-aside">
+              <SummaryCard slotLabel={view?.slotLabel ?? ""} reminderLabel={reminderLabel} />
+            </aside>
+          ) : null}
+        </div>
+      </div>
+    </div>
   );
 }
