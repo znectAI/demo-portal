@@ -54,7 +54,7 @@ slot goes back to P1.
 
 Drawn at the narrowest supported width (360 px, NFR-6); wider screens centre the same column at
 up to 640 px. `[ ]` is a button, `( )` a radio option, `[____]` a field, `>` a link. These fix
-content, order and states, not the visual style. Visual style is decided by ADR-004: the customer
+content, order and states, not the visual style. Visual style is decided by ADR-005: the customer
 booking screens (P1–P4) use the look of `docs/ui-kit/booking.css` (trimmed to the rules used,
 fallback font stacks only, nothing loaded off-site), and the owner and privacy screens reuse its
 colours in a centred card. On every screen that calls the backend, an unexpected error shows

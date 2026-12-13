@@ -20,7 +20,10 @@ written against these before the screens):
 ```ts
 // web/src/lib/calendar.ts — calendar cells from the slot list, no new field
 export interface AvailableDay { dateLabel: string; times: string[]; slots: { start: string; end: string }[] }
-export function dayKey(day: AvailableDay): string   // "YYYY-MM-DD": year from slots[0].start, month+day from dateLabel
+// "YYYY-MM-DD": month + day from `dateLabel`; the year is the one of {slots[0].start's UTC year −1,
+// 0, +1} that puts the labelled day within one day of the first slot's UTC date, so a local
+// 31 December / 1 January resolves to the correct year.
+export function dayKey(day: AvailableDay): string
 export function dayCounts(days: AvailableDay[]): Map<string, number>   // dayKey -> times.length
 export function windowMonths(days: AvailableDay[]): { first: {y:number;m:number}; last: {y:number;m:number} }
 ```
@@ -42,9 +45,9 @@ P1 keeps its states ("Finding free times…", EX-WEB-5, EX-WEB-8) and calls `set
 navigates to `/book/details` on a time. P2/P3 keep EX-WEB-6 field errors and the confirm paths.
 
 ## Files to change
-- `specs/architecture/decisions/ADR-004-booking-screens-ui-kit.md` — new ADR amending P-ADR-008 §4 (done).
+- `specs/architecture/decisions/ADR-005-booking-screens-ui-kit.md` — new ADR amending P-ADR-008 §4 (done).
 - `specs/architecture/screens.md` — P1–P4 wireframes + accessibility notes (done).
-- `specs/architecture/consumers/web-ui.md` — "visual style" line → ADR-004 (done).
+- `specs/architecture/consumers/web-ui.md` — "visual style" line → ADR-005 (done).
 - `web/src/styles/booking.css` — new; kit CSS trimmed to used rules, serif/sans mapped to Georgia /
   system sans-serif (no external fonts).
 - `web/src/lib/calendar.ts` — new; day-key/date helpers above.
@@ -66,9 +69,9 @@ Diff lines: ~1900 added and changed (tests included)
 ## Steps
 ```yaml
 - id: S1
-  title: Spec — ADR-004 and screens.md wireframes
+  title: Spec — ADR-005 and screens.md wireframes
   depends_on: []
-  files: [specs/architecture/decisions/ADR-004-booking-screens-ui-kit.md,
+  files: [specs/architecture/decisions/ADR-005-booking-screens-ui-kit.md,
           specs/architecture/screens.md, specs/architecture/consumers/web-ui.md]
   done_when: Done in this plan. spec_check still passes; wireframes show calendar, header band,
     summary card and keyboard/dot-not-only accessibility.
@@ -116,25 +119,28 @@ Diff lines: ~1900 added and changed (tests included)
 ## Acceptance criteria
 1. P1 shows a month calendar, a dot on every open day, and the chosen day's times beside it
    (below at < 640 px); day cells come from the slot list's `date` label + first slot `start`
-   (no new field). **[UC-001.AC1][NFR-6]**
+   (no new field), and `dayKey` picks the year that puts the label within one day of the first
+   slot's UTC date. **[UC-001.AC1][NFR-6]**
 2. Calendar days and month prev/next are keyboard-operable buttons; the dot is never the only
    sign a day has times (accessible name + hint). **[NFR-6]**
 3. P1–P4 show a header band (screen title) in a card layout; P1–P3 show Time/Details/Confirm.
-   **[P-ADR-008][ADR-004]**
+   **[P-ADR-008][ADR-005]**
 4. P2 and P3 show a "Your appointment" summary card (slot label + reminder) in place of the line
    above the form. **[UC-001.AC6 (P2)][UC-001.AC2 (P3)]**
 5. Colours/spacing/buttons follow the trimmed `booking.css`; fonts are fallback stacks only, no
-   off-site load. **[ADR-004][NFR-6]**
-6. O1–O3 and P5 use the same colours and are centred in a card. **[ADR-004][UC-007.AC1]**
+   off-site load. **[ADR-005][NFR-6]**
+6. O1–O3 and P5 use the same colours and are centred in a card. **[ADR-005][UC-007.AC1]**
 7. Header band holds only title + steps (no business name/phone/logo); no new dependency; no
-   backend/API/model/message changes. **[ADR-004]**
+   backend/API/model/message changes. **[ADR-005]**
 8. Existing states survive: loading, EX-WEB-5, EX-WEB-8 banner, EX-WEB-6 field errors, P3 confirm
    201/409/422/5xx. **[UC-001.AC1][UC-001.AC5][UC-001.AC6]**
 9. NFR-6 holds: 360 px+, 44 px targets, WCAG 2.1 AA (axe clean). **[NFR-6]**
 
 ## Test plan
 1. `SlotList.test.tsx` + `Calendar.test.tsx` (month of days) assert dot/name day buttons and the
-   selected day's `times`; `calendar.test.ts` asserts `dayKey`/`dayCounts` use only the label + start.
+   selected day's `times`; `calendar.test.ts` asserts `dayKey`/`dayCounts` use only the label + start,
+   including `dayKey` on days either side of 1 January (a 31 December label with a 1 January UTC
+   start, and a 1 January label with a 31 December UTC start).
 2. `Calendar.test.tsx` drives prev/next and Enter/Space (userEvent) and checks names, disabled
    no-time days and the hint.
 3. `HeaderBand.test.tsx` asserts the `<h1>` and step `aria-current` across steps.
@@ -142,7 +148,7 @@ Diff lines: ~1900 added and changed (tests included)
    and the old line is gone.
 5. Diff review of `booking.css` + `App.test.tsx`/axe assert no off-site fonts are loaded.
 6. `PrivacyNotice.test.tsx` (P5) and light owner-screen assertions assert the centred card.
-7. Spec review: ADR-004 + screens.md contain no business name/phone/logo and no new dependency.
+7. Spec review: ADR-005 + screens.md contain no business name/phone/logo and no new dependency.
 8. Re-run the reworked SlotList/BookingDetails/Review/BookingConfirmation tests — states/navigation
    unchanged.
 9. `App.test.tsx` NFR-6 axe scan passes.
@@ -150,8 +156,9 @@ Diff lines: ~1900 added and changed (tests included)
 ## Risks and assumptions
 - The kit's `BookingPage/types/format` are reference-only; specs' wording, reminder values and view
   models win over the kit.
-- A grid needs a date per day: derived from `date` label + first slot `start` (assumed same local
-  day — true for America/New_York working hours).
+- A grid needs a date per day: derived from `date` label + first slot `start`. The label has no
+  year, so `dayKey` chooses the year that keeps the label within one day of the first slot's UTC
+  date, which also handles the year boundary.
 - The header band keeps existing screen titles and omits the kit's name/phone/logo/intro/chips.
 - Owner screens keep MUI controls; only palette + centred-card wrapper change, to stay in the diff
   limit.

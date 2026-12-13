@@ -1,4 +1,4 @@
-# ADR-004 Booking screens styled with the UI-kit look
+# ADR-005 Booking screens styled with the UI-kit look
 
 Status: Accepted
 Requirements: R-NFR-6
@@ -30,7 +30,10 @@ than a component library, and issue #94 restyles the screens to it. This departu
 - The header band holds only the screen title and step indicator — **no business name, phone or
   logo**.
 - The calendar's day cells are derived from the slot list the API already returns (each day's
-  `date` label and its first slot's `start`); no new field is requested.
+  `date` label and its first slot's `start`); no new field is requested. A day key is the label's
+  month and day combined with the year (of the first slot's UTC date, plus or minus one) that puts
+  the labelled day within one day of that slot's UTC date, so days either side of 1 January land on
+  the correct year.
 
 ## Consequences
 
