@@ -8,6 +8,7 @@ creates a second row (AC2). The write runs in the caller's open transaction, lik
 other repository write. Only the repository imports SQLAlchemy (P-ADR-006 rule 4).
 """
 
+import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 
@@ -42,3 +43,25 @@ def upsert_google_connection(
         },
     )
     conn.execute(stmt)
+
+
+def set_status_if_connected(
+    conn: Connection,
+    *,
+    status: GoogleConnectionStatus,
+) -> bool:
+    """Transition a ``connected`` connection to ``status``; report whether it did.
+
+    The ``WHERE connection_status = 'connected'`` guard makes this the once-per-episode
+    latch behind the revocation alert: only the first call flips the status (and returns
+    ``True``), while already-``revoked``/``expired`` rows (and a missing row) return
+    ``False``. Runs in the caller's open transaction, like every repository write.
+    """
+    result = conn.execute(
+        sa.update(tables.google_connection)
+        .where(
+            tables.google_connection.c.connection_status == GoogleConnectionStatus.CONNECTED.value
+        )
+        .values(connection_status=status.value)
+    )
+    return result.rowcount > 0

@@ -25,6 +25,15 @@ class PermanentFailure(IntegrationError):
     """A terminal failure (rejected 4xx): the outbox marks the row failed."""
 
 
+class GrantRevoked(IntegrationError):
+    """The OAuth refresh token was rejected as invalid (revoked or expired).
+
+    Neither retryable nor terminal in itself: the dispatcher treats the detecting row
+    as an ordinary retryable failure (R-INT-7) but first records that the connection
+    is revoked, so the owner is alerted and shown the reconnect banner once.
+    """
+
+
 class Sender(Protocol):
     """Deliver an outbox payload to a partner system.
 
