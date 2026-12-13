@@ -12,5 +12,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["src/test/setup.ts"],
+    // Process CSS in tests so `import css from "./booking.css?raw"` (styles/booking.test.ts)
+    // returns the file's text instead of Vitest's default empty CSS stub.
+    css: true,
   },
 });
