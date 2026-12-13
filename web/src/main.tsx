@@ -6,6 +6,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import App from "./App";
 import { AppErrorBoundary } from "./components/ErrorView";
 import { theme } from "./theme";
+import "./styles/booking.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

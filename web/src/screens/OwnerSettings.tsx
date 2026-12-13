@@ -6,6 +6,7 @@ import Link from "@mui/material/Link";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 
+import { PageShell } from "../components/booking/PageShell";
 import { ErrorView } from "../components/ErrorView";
 import { BffError, bffGet, bffPost } from "../lib/bff";
 
@@ -170,11 +171,7 @@ export function OwnerSettings(): JSX.Element {
   }
 
   return (
-    <Box component="main">
-      <Typography component="h1" variant="h4">
-        {TITLE}
-      </Typography>
-
+    <PageShell title={TITLE}>
       {state.kind === "loading" ? <Typography component="p">{LOADING_MESSAGE}</Typography> : null}
 
       {state.kind === "error" ? (
@@ -322,6 +319,6 @@ export function OwnerSettings(): JSX.Element {
           </Box>
         </>
       ) : null}
-    </Box>
+    </PageShell>
   );
 }

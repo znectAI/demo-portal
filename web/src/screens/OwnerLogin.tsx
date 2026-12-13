@@ -6,6 +6,7 @@ import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 
+import { PageShell } from "../components/booking/PageShell";
 import { login } from "../lib/auth";
 
 /** EX-WEB-15: shown when the session cookie lapsed after 8 idle hours. */
@@ -53,11 +54,7 @@ export function OwnerLogin(): JSX.Element {
   }
 
   return (
-    <Box component="main">
-      <Typography component="h1" variant="h4">
-        Owner login
-      </Typography>
-
+    <PageShell title="Owner login">
       {expired ? <Typography component="p">{SESSION_EXPIRED_NOTICE}</Typography> : null}
 
       <Box component="form" onSubmit={handleSubmit} noValidate>
@@ -108,6 +105,6 @@ export function OwnerLogin(): JSX.Element {
           Log in
         </Button>
       </Box>
-    </Box>
+    </PageShell>
   );
 }

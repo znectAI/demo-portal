@@ -5,6 +5,7 @@ import Button from "@mui/material/Button";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 
+import { PageShell } from "../components/booking/PageShell";
 import { ErrorView } from "../components/ErrorView";
 import { BffError } from "../lib/bff";
 import {
@@ -89,11 +90,7 @@ export function PrivacyRequests(): JSX.Element {
   }
 
   return (
-    <Box component="main">
-      <Typography component="h1" variant="h4">
-        {TITLE}
-      </Typography>
-
+    <PageShell title={TITLE}>
       <Box component="form" onSubmit={handleSearch} noValidate>
         <Box>
           <TextField
@@ -185,6 +182,6 @@ export function PrivacyRequests(): JSX.Element {
           {notice}
         </Typography>
       ) : null}
-    </Box>
+    </PageShell>
   );
 }
