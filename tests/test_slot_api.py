@@ -101,6 +101,9 @@ def test_slots_days_are_local_dates_within_thirty_day_window(applied_migrations)
         body = client.get("/ui/api/slots").json()
 
     assert body["days"]
+    # EX-WEB-22: assert the new ``day`` key's presence first, so an unbuilt mapping fails
+    # on this assertion rather than a KeyError from the reads below.
+    assert all("day" in day for day in body["days"]), "slot-list days must carry `day` (EX-WEB-22)"
     day_dates = [date.fromisoformat(day["day"]) for day in body["days"]]
     # ``day`` is the true business-local date of each offered day, never the UTC date.
     for day in body["days"]:
@@ -156,7 +159,12 @@ def test_slots_filters_owner_busy_times_written_by_another_instance(applied_migr
     assert offered_after == offered_before - {target}
 
     # The added `day` field survives the busy filter: each remaining day still carries the
-    # true business-local date of its first slot (the filter only removes slots).
+    # true business-local date of its first slot (the filter only removes slots). Assert its
+    # presence before `_day_is_local_date` reads it, so the unbuilt mapping's red failure is
+    # an assertion, not a KeyError inside the helper.
+    assert all("day" in day for day in offered_after_body["days"]), (
+        "slot-list days must carry `day` (EX-WEB-22)"
+    )
     for day in offered_after_body["days"]:
         assert _day_is_local_date(day)
 

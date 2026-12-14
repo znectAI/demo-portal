@@ -164,6 +164,8 @@ def test_ex_web_22_slots_parallel_to_sorted_times_with_local_dates():
     view = to_slot_list_view([later, earlier], timezone="Europe/Amsterdam")
 
     day = view["days"][0]
+    # Assert the new key's presence first: an unbuilt mapping should fail here, not KeyError.
+    assert "day" in day, "slot-list days must carry `day` (EX-WEB-22)"
     assert day["day"] == "2026-12-01"
     assert day["times"] == ["09:00", "10:00"]
     assert day["slots"] == [
