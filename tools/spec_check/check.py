@@ -66,7 +66,9 @@ ITEM_ID = re.compile(r"\b[PX]\d+\.(?:local\.)?[a-z][a-z0-9-]*")
 AC_DEF = re.compile(r"\*\*(UC-\d{3}\.AC\d+)\*\*")
 # A criterion dropped or replaced keeps its id, retired: "- **UC-005.AC1** Removed — superseded by C-2"
 AC_RETIRED = re.compile(r"\*\*(UC-\d{3}\.AC\d+)\*\*\s*(?:Removed|Superseded)\b", re.IGNORECASE)
-REQ_CALL = re.compile(r"""req\(\s*((?:["'][^"']+["']\s*,?\s*)+)\)""")
+# One way to read the space between arguments, so an unclosed call can't take exponential time
+# (SonarQube python:S5852, 2026-12-14).
+REQ_CALL = re.compile(r"""req\(\s*((?:["'][^"']+["']\s*(?:,\s*)?)+)\)""")
 TS_TITLE_ID = re.compile(
     r"\[((?:UC-\d{3}\.AC\d+)|(?:EX-[A-Z]+-\d+)|(?:[PX]\d+\.(?:local\.)?[a-z][a-z0-9-]*))\]")
 YAML_BLOCK = re.compile(r"```yaml\n(.*?)```", re.DOTALL)
