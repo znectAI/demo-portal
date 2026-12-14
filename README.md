@@ -14,3 +14,5 @@ review) and reviewed by a person before it merges. The rules everyone follows, p
 are in [`specs/constitution.md`](specs/constitution.md).
 
 Repo: `znectAI/demo-portal` · created from the znectAI project template (standards v1).
+
+<!-- platform scan check 2026-12-14; this PR is closed unmerged -->
