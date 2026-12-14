@@ -149,11 +149,7 @@ def test_slots_filters_owner_busy_times_written_by_another_instance(applied_migr
     with _client(applied_migrations) as client:
         offered_after_body = client.get("/ui/api/slots").json()
 
-    offered_after = {
-        slot["start"]
-        for day in offered_after_body["days"]
-        for slot in day["slots"]
-    }
+    offered_after = {slot["start"] for day in offered_after_body["days"] for slot in day["slots"]}
 
     # The overlapping slot drops; the rest of the grid is still offered.
     assert target not in offered_after
