@@ -1,14 +1,16 @@
 """BFF slot-list endpoint (S4) — ``GET /ui/api/slots``.
 
 Covers the endpoint's wiring: a seeded settings row + an empty/filled busy cache produce a
-``200`` whose body is the mapped view (EX-WEB-1's ``days`` / EX-WEB-5's ``noSlots``). The
+``200`` whose body is the mapped view (EX-WEB-22's ``days`` / EX-WEB-5's ``noSlots``), each
+day carrying its business-local ``day`` (``YYYY-MM-DD``) beside the ``date`` label. The
 endpoint reads ``now`` from the wall clock and busy times only from the 5-minute cache, so the
 tests stamp ``busy_cache`` with ``datetime.now(UTC)`` and assert structure rather than exact
 times. A missing settings row surfaces as the existing ``500`` problem+json (S-013 refines it).
 """
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 import sqlalchemy as sa
@@ -21,6 +23,13 @@ from app.service.busy_cache import BusyInterval, BusyTimeCache
 
 _PHONE = "01234 567890"
 _EMPTY_MESSAGE = "There are no free times in the next 30 days."
+_TIMEZONE = "Europe/Amsterdam"
+
+
+def _day_is_local_date(day: dict) -> bool:
+    """``day`` is the business-local date of the day's first slot's UTC start."""
+    start = datetime.fromisoformat(day["slots"][0]["start"].replace("Z", "+00:00"))
+    return day["day"] == start.astimezone(ZoneInfo(_TIMEZONE)).date().isoformat()
 
 
 def _seed_settings(url: str, **overrides) -> None:
@@ -59,7 +68,7 @@ def _clean_busy_cache(applied_migrations):
             conn.execute(sa.delete(tables.busy_cache))
 
 
-@pytest.mark.req("EX-WEB-1")
+@pytest.mark.req("UC-001.AC1", "EX-WEB-22")
 def test_slots_returns_200_with_mapped_days(applied_migrations):
     _seed_settings(applied_migrations)
     # No busy cached → every half-hour is free, so ``days`` is never empty.
@@ -71,7 +80,8 @@ def test_slots_returns_200_with_mapped_days(applied_migrations):
     assert body["days"]
     assert "noSlots" not in body
     for day in body["days"]:
-        assert set(day) == {"date", "times", "slots"}
+        assert set(day) == {"day", "date", "times", "slots"}
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", day["day"])
         assert isinstance(day["date"], str)
         assert day["times"]
         assert all(re.fullmatch(r"\d{2}:\d{2}", time) for time in day["times"])
@@ -82,6 +92,25 @@ def test_slots_returns_200_with_mapped_days(applied_migrations):
             assert set(slot) == {"start", "end"}
             assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", slot["start"])
             assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", slot["end"])
+
+
+@pytest.mark.req("UC-001.AC10")
+def test_slots_days_are_local_dates_within_thirty_day_window(applied_migrations):
+    _seed_settings(applied_migrations)
+    with _client(applied_migrations) as client:
+        body = client.get("/ui/api/slots").json()
+
+    assert body["days"]
+    # EX-WEB-22: assert the new ``day`` key's presence first, so an unbuilt mapping fails
+    # on this assertion rather than a KeyError from the reads below.
+    assert all("day" in day for day in body["days"]), "slot-list days must carry `day` (EX-WEB-22)"
+    day_dates = [date.fromisoformat(day["day"]) for day in body["days"]]
+    # ``day`` is the true business-local date of each offered day, never the UTC date.
+    for day in body["days"]:
+        assert _day_is_local_date(day)
+    # The 30-day window is unchanged: no offered day is more than 30 days after the first
+    # (the exact last-day == today+30 and no-day-31 are pinned in `test_slot_list.py`).
+    assert max(day_dates) - min(day_dates) <= timedelta(days=30)
 
 
 @pytest.mark.req("UC-001.AC11")
@@ -121,15 +150,23 @@ def test_slots_filters_owner_busy_times_written_by_another_instance(applied_migr
     BusyTimeCache(applied_migrations).put([BusyInterval(start, start + timedelta(minutes=30))], now)
 
     with _client(applied_migrations) as client:
-        offered_after = {
-            slot["start"]
-            for day in client.get("/ui/api/slots").json()["days"]
-            for slot in day["slots"]
-        }
+        offered_after_body = client.get("/ui/api/slots").json()
+
+    offered_after = {slot["start"] for day in offered_after_body["days"] for slot in day["slots"]}
 
     # The overlapping slot drops; the rest of the grid is still offered.
     assert target not in offered_after
     assert offered_after == offered_before - {target}
+
+    # The added `day` field survives the busy filter: each remaining day still carries the
+    # true business-local date of its first slot (the filter only removes slots). Assert its
+    # presence before `_day_is_local_date` reads it, so the unbuilt mapping's red failure is
+    # an assertion, not a KeyError inside the helper.
+    assert all("day" in day for day in offered_after_body["days"]), (
+        "slot-list days must carry `day` (EX-WEB-22)"
+    )
+    for day in offered_after_body["days"]:
+        assert _day_is_local_date(day)
 
 
 def test_slots_missing_settings_returns_500(applied_migrations):

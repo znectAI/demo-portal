@@ -4,7 +4,7 @@
 (S-003), the free/busy intervals from the 5-minute database-backed cache (S-008's store, filled
 by S-015's poll and read by S-010's fallback), merges the already-Booked appointments
 (S-010) and computes the offerable grid around the current instant, mapped for the browser
-via ``to_slot_list_view`` (EX-WEB-1 / EX-WEB-5). ``GET /ui/api/booking-form`` is the P2
+via ``to_slot_list_view`` (EX-WEB-22 / EX-WEB-5). ``GET /ui/api/booking-form`` is the P2
 surface: it turns a chosen slot's ``start``/``end`` (RFC 3339 UTC instants, ``Z`` or
 ``+00:00``) plus the business time zone into ``to_booking_form_view`` (EX-WEB-7), rejecting
 a missing/invalid slot with ``422`` problem+json.

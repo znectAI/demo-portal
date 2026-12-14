@@ -1,12 +1,13 @@
 // Tests for the S-008/S-009 P1 slot-list screen (`web/src/screens/SlotList.tsx`),
-// reworked for issue #94 against the interfaces in docs/plans/issue-94.md.
+// updated for issue #99 / CR-6 against the interfaces in docs/plans/issue-99.md.
 //
 // Covers UC-001.AC1's web half — the header band (title + Time step) and the month
 // calendar with a dot on open days and the chosen day's times beside it, all rendered
-// from `GET /ui/api/slots` (no new field) — UC-001.AC11's web half (the EX-WEB-5 empty
-// state with the business phone), the S-009 wiring (clicking a time stores its UTC bounds
-// via `setSlot` and opens P2), the EX-WEB-8 slot-taken banner, and the NFR-6 axe scan on a
-// populated calendar. `bffGet` and `setSlot` are mocked at the module boundary.
+// from `GET /ui/api/slots` whose days now carry `day` (EX-WEB-22) — UC-001.AC11's web
+// half (the EX-WEB-5 empty state with the business phone), the S-009 wiring (clicking a
+// time stores its UTC bounds via `setSlot` and opens P2), the EX-WEB-8 slot-taken banner,
+// and the NFR-6 axe scan on a populated calendar. `bffGet` and `setSlot` are mocked at
+// the module boundary.
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
@@ -34,6 +35,7 @@ const takeSlotTakenNoticeMock = vi.mocked(takeSlotTakenNotice);
 /** The `/ui/api/slots` view model the screen reads through `bffGet`. */
 interface SlotListResponse {
   days: Array<{
+    day: string;
     date: string;
     times: string[];
     slots: Array<{ start: string; end: string }>;
@@ -47,6 +49,7 @@ const PHONE = "01234 567890";
 const DAYS: SlotListResponse = {
   days: [
     {
+      day: "2026-12-01",
       date: "Tuesday 1 December",
       times: ["09:00", "09:30"],
       slots: [
@@ -55,6 +58,7 @@ const DAYS: SlotListResponse = {
       ],
     },
     {
+      day: "2026-12-02",
       date: "Wednesday 2 December",
       times: ["10:00"],
       slots: [{ start: "2026-12-02T09:00:00Z", end: "2026-12-02T09:30:00Z" }],

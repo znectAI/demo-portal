@@ -10,7 +10,7 @@ examples; a story that builds a screen depends on the story that creates the web
 
 | Screen | Route | Login | Serves | View models |
 |---|---|---|---|---|
-| **P1 Pick a time** | `/` | no | UC-001.AC1, UC-001.AC4, UC-001.AC10, UC-001.AC11; UC-001.AC5 (returns here) | EX-WEB-1, EX-WEB-5, EX-WEB-21 |
+| **P1 Pick a time** | `/` | no | UC-001.AC1, UC-001.AC4, UC-001.AC10, UC-001.AC11; UC-001.AC5 (returns here) | EX-WEB-22, EX-WEB-5, EX-WEB-21 |
 | **P2 Your details** | `/book/details` | no | UC-001.AC6; UC-007.AC1 (privacy link) | EX-WEB-6, EX-WEB-7 |
 | **P3 Check and confirm** | `/book/review` | no | UC-001.AC2, UC-001.AC5, UC-001.AC7, UC-001.AC12 | EX-WEB-3, EX-WEB-8, EX-WEB-9, EX-WEB-10, EX-WEB-11, EX-WEB-21 |
 | **P4 Booked** | `/book/done` | no | UC-001.AC2, UC-001.AC13 | EX-WEB-2 |

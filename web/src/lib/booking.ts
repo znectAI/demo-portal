@@ -8,7 +8,7 @@
  * visitor to P1 ("no chosen slot → back to P1").
  */
 
-/** The chosen slot's UTC bounds, carried from P1 (EX-WEB-1 `slots[i]`). */
+/** The chosen slot's UTC bounds, carried from P1 (EX-WEB-22 `slots[i]`). */
 export interface BookingSlot {
   start: string;
   end: string;

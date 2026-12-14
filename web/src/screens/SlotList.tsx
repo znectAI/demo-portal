@@ -9,15 +9,15 @@ import { setSlot, takeSlotTakenNotice } from "../lib/booking";
 import { dayCounts, dayKey, windowMonths } from "../lib/calendar";
 import type { AvailableDay } from "../lib/calendar";
 
-/** A single offerable slot's UTC bounds, carried from P1 to P2 (EX-WEB-1 `slots[i]`). */
+/** A single offerable slot's UTC bounds, carried from P1 to P2 (EX-WEB-22 `slots[i]`). */
 interface SlotBounds {
   start: string;
   end: string;
 }
 
-/** The `/ui/api/slots` view model (EX-WEB-1 grouped days / EX-WEB-5 empty state). */
+/** The `/ui/api/slots` view model (EX-WEB-22 grouped days / EX-WEB-5 empty state). */
 interface SlotListView {
-  days: Array<{ date: string; times: string[]; slots: SlotBounds[] }>;
+  days: Array<{ day: string; date: string; times: string[]; slots: SlotBounds[] }>;
   noSlots?: { message: string; businessPhone: string | null };
 }
 
@@ -50,7 +50,7 @@ function addMonths(month: { y: number; m: number }, offset: number): { y: number
 /**
  * The P1 picker: the month calendar beside the chosen day's time buttons. A day
  * shows its dots/counts in the calendar; picking a day selects it and reveals its
- * times (EX-WEB-1), and picking a time hands its UTC bounds to `onSelectSlot`.
+ * times (EX-WEB-22), and picking a time hands its UTC bounds to `onSelectSlot`.
  */
 function Picker(props: {
   days: SlotListView["days"];
@@ -59,7 +59,7 @@ function Picker(props: {
   const { days, onSelectSlot } = props;
 
   const available = useMemo<AvailableDay[]>(
-    () => days.map((day) => ({ dateLabel: day.date, times: day.times, slots: day.slots })),
+    () => days.map((day) => ({ day: day.day, dateLabel: day.date, times: day.times, slots: day.slots })),
     [days],
   );
   const counts = useMemo(() => dayCounts(available), [available]);
@@ -67,7 +67,7 @@ function Picker(props: {
   const dayByKey = useMemo(() => {
     const map = new Map<string, SlotListView["days"][number]>();
     for (const day of days) {
-      map.set(dayKey({ dateLabel: day.date, times: day.times, slots: day.slots }), day);
+      map.set(dayKey({ day: day.day, dateLabel: day.date, times: day.times, slots: day.slots }), day);
     }
     return map;
   }, [days]);
@@ -121,7 +121,7 @@ function Picker(props: {
 /**
  * P1 "Pick a time" (screens.md): reads the offerable slot grid from
  * `GET /ui/api/slots` and renders the header band, the month calendar with a dot on
- * open days and the chosen day's time buttons (EX-WEB-1), the loading message, the
+ * open days and the chosen day's time buttons (EX-WEB-22), the loading message, the
  * EX-WEB-5 empty state with the business phone, or the generic unexpected-error view
  * (EX-WEB-21).
  */

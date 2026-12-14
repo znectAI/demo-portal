@@ -87,15 +87,16 @@ def to_slot_list_view(
     timezone: str,
     business_phone: str | None = None,
 ) -> dict:
-    """Map offerable slots to the EX-WEB-1 / EX-WEB-5 view model.
+    """Map offerable slots to the EX-WEB-22 / EX-WEB-5 view model.
 
     Slots are duck-typed (``.start_time``/``.end_time`` as aware UTC instants); each
     start is re-expressed in the business ``timezone`` and grouped under its local day
     as ``"Weekday D Month"`` with local ``HH:MM`` times, grouped ascending by day and
-    chronologically within a day. Each day also carries the raw UTC bounds in ``slots``,
-    parallel to ``times`` by index, so P1 can hand ``slots[i]`` to the ``times[i]``
-    button. An empty list renders the EX-WEB-5 empty state (``days: []`` plus ``noSlots``
-    with the message and business phone).
+    chronologically within a day. Each day also carries its business-local calendar
+    ``day`` as ``YYYY-MM-DD`` and the raw UTC bounds in ``slots``, parallel to ``times``
+    by index, so P1 can place the day by ``day`` alone and hand ``slots[i]`` to the
+    ``times[i]`` button. An empty list renders the EX-WEB-5 empty state (``days: []``
+    plus ``noSlots`` with the message and business phone).
     """
     zone = ZoneInfo(timezone)
     days: dict[date, list[tuple[datetime, datetime, str]]] = {}
@@ -117,6 +118,7 @@ def to_slot_list_view(
     return {
         "days": [
             {
+                "day": day.isoformat(),
                 "date": f"{day:%A} {day.day} {day:%B}",
                 "times": [hhmm for _, _, hhmm in sorted(entries, key=lambda row: row[0])],
                 "slots": [

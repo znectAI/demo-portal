@@ -148,7 +148,7 @@ stories:
     milestone: M2
     parent: UC-001
     delivers: [UC-001.AC1, UC-001.AC4, UC-001.AC10, UC-001.AC11]
-    design: [EX-WEB-1, EX-WEB-5, INV-2]
+    design: [EX-WEB-22, EX-WEB-5, INV-2]
     depends_on: [S-002, S-003, S-006]
     size: {files: 11, diff_lines: 490}
     notes: >
@@ -158,8 +158,9 @@ stories:
       (S-006), caching those free/busy results for the next 30 days for 5 minutes. That 5-minute
       busy-time cache — store plus TTL — is built here: S-010's Confirm re-check falls back to it
       and S-015 refreshes it. The local-to-UTC conversion here is the one DST-aware conversion the
-      booking and every later surface reuse. Builds the P1 screen with EX-WEB-1 and the empty
-      state EX-WEB-5. The DST storage criterion (UC-001.AC13) is delivered by S-010; the
+      booking and every later surface reuse. Builds the P1 screen with EX-WEB-22 (each day's
+      business-local `day` beside its `date` label and `slots`, CR-6) and the empty state EX-WEB-5.
+      The DST storage criterion (UC-001.AC13) is delivered by S-010; the
       synchronous re-check at confirm and the 5-minute poll are S-010 and S-015.
   - id: S-013
     title: Owner settings — slot length, time zone and business phone

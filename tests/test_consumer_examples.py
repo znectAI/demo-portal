@@ -33,6 +33,10 @@ def _load_examples():
             data = yaml.safe_load(match)
             if not isinstance(data, dict) or "id" not in data:
                 continue
+            # Retired examples (CR-6 retires EX-WEB-1 in favour of EX-WEB-22) keep their old
+            # expected output, which the new mapping no longer matches — never run them here.
+            if data.get("retired") is not None:
+                continue
             examples.append((str(data["id"]), module_name, data))
     return examples
 
