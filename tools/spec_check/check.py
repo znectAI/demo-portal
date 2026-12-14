@@ -21,6 +21,10 @@ Work that isn't planned yet is not an error: untested criteria nobody has promis
 canonical types with no class yet, are warnings. --strict turns them into errors (use it to
 check a finished system).
 
+--change is for a change request on a project with code, before its code is written (B9): what
+the tests and code have not caught up with yet (tests citing retired items, examples no test runs,
+the model classes) is printed as TODO and does not fail; errors in the specs themselves still do.
+
 A project's specs arrive in stages (requirements, then use cases, then the design), and each
 stage is checked as far as it goes:
   requirements   specs/requirements/requirements.md: item ids (**R-XXX-n**) are well formed and
@@ -57,11 +61,14 @@ REQ_LIKE = re.compile(r"\*\*(R-[A-Za-z]+-[^*\s]*)\*\*")  # an attempt at an id, 
 STORY_ID = re.compile(r"\b[A-Z][A-Z0-9]*\.AC\d+\b")  # e.g. BOOT.AC2: story-level, not in specs
 # A decision or pattern a test verifies (a foundation story has no use-case criteria to cite)
 DECISION_ID = re.compile(r"(?:P-ADR-\d{3}|ADR-\d{3}|[PX]\d+)")
+# A rule of a pattern (standards v4): X4.daily, or the project's own X4.local.outbox
+ITEM_ID = re.compile(r"\b[PX]\d+\.(?:local\.)?[a-z][a-z0-9-]*")
 AC_DEF = re.compile(r"\*\*(UC-\d{3}\.AC\d+)\*\*")
 # A criterion dropped or replaced keeps its id, retired: "- **UC-005.AC1** Removed — superseded by C-2"
 AC_RETIRED = re.compile(r"\*\*(UC-\d{3}\.AC\d+)\*\*\s*(?:Removed|Superseded)\b", re.IGNORECASE)
 REQ_CALL = re.compile(r"""req\(\s*((?:["'][^"']+["']\s*,?\s*)+)\)""")
-TS_TITLE_ID = re.compile(r"\[((?:UC-\d{3}\.AC\d+)|(?:EX-[A-Z]+-\d+))\]")
+TS_TITLE_ID = re.compile(
+    r"\[((?:UC-\d{3}\.AC\d+)|(?:EX-[A-Z]+-\d+)|(?:[PX]\d+\.(?:local\.)?[a-z][a-z0-9-]*))\]")
 YAML_BLOCK = re.compile(r"```yaml\n(.*?)```", re.DOTALL)
 USE_CASE_SECTIONS = [
     "Goal",
@@ -82,9 +89,15 @@ class Report:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    todo: list[str] = field(default_factory=list)
+    change: bool = False  # change mode: the code and tests lag the specs until the change is built
 
     def error(self, msg: str) -> None:
         self.errors.append(msg)
+
+    def lag(self, msg: str) -> None:
+        """The tests or code differ from the specs: an error, or in change mode work to do."""
+        (self.todo if self.change else self.errors).append(msg)
 
     def warn(self, msg: str) -> None:
         self.warnings.append(msg)
@@ -421,7 +434,7 @@ def promised_criteria(root: Path) -> dict[str, set[str]]:
     for path in sorted((root / "docs/plans").glob("*.md")):
         for line in path.read_text(errors="ignore").splitlines():
             if line.lower().startswith("criteria:"):
-                for cid in re.findall(r"UC-\d{3}\.AC\d+", line):
+                for cid in re.findall(r"UC-\d{3}\.AC\d+", line) + ITEM_ID.findall(line):
                     promised.setdefault(cid, set()).add(rel(path, root))
     return promised
 
@@ -497,6 +510,14 @@ def decision_ids(root: Path) -> set[str]:
     return found
 
 
+def project_items(root: Path) -> dict[str, dict]:
+    if not (root / "specs/architecture/standards.yaml").exists():
+        return {}
+    from tools.spec_check import standards  # imports this module
+
+    return standards.pattern_items(root)
+
+
 def check_traceability(
     root: Path,
     criteria: dict[str, list[str]],
@@ -507,13 +528,21 @@ def check_traceability(
 ) -> None:
     cited = test_citations(root)
     retired = retired_criteria(root)
+    items = project_items(root)
     for cid, files in sorted(cited.items()):
         if SPEC_ID.fullmatch(cid):
             if cid in retired:
-                report.error(f"{', '.join(sorted(files))} cites {cid}, a retired criterion (removed or "
+                report.lag(f"{', '.join(sorted(files))} cites {cid}, a retired criterion (removed or "
                              "superseded): delete the test or point it at the criterion that replaced it")
             elif cid not in known:
                 report.error(f"{', '.join(sorted(files))} cites {cid}, which no spec defines")
+        elif items and ITEM_ID.fullmatch(cid):
+            item = items.get(cid)
+            if item is None:
+                report.error(f"{', '.join(sorted(files))} cites {cid}, which no selected pattern has")
+            elif item["status"] in ("waived", "not-applicable"):
+                report.error(f"{', '.join(sorted(files))} cites {cid}, which this project marks "
+                             f"{item['status']}")
         elif STORY_ID.fullmatch(cid):
             report.notes.append(f"{cid} is a story-level criterion (not in specs)")
         elif DECISION_ID.fullmatch(cid):
@@ -528,10 +557,17 @@ def check_traceability(
 
     promised = promised_criteria(root)
     for cid, plans in sorted(promised.items()):
-        if cid not in known:
+        if items and ITEM_ID.fullmatch(cid):
+            if cid not in items:
+                report.error(f"{', '.join(sorted(plans))} promises {cid}, which no selected pattern has")
+            elif items[cid]["verify"] == "test" and cid not in cited:
+                report.lag(f"{cid} is promised by {', '.join(sorted(plans))} but no test cites it")
+        elif ITEM_ID.fullmatch(cid):
+            continue  # a project whose standards have no item ids
+        elif cid not in known:
             report.error(f"{', '.join(sorted(plans))} promises {cid}, which no spec defines")
         elif cid not in cited:
-            report.error(f"{cid} is promised by {', '.join(sorted(plans))} but no test cites it")
+            report.lag(f"{cid} is promised by {', '.join(sorted(plans))} but no test cites it")
     for uc, ids in sorted(criteria.items()):
         untested = [i for i in ids if i not in cited and i not in promised]
         tested = len(ids) - len([i for i in ids if i not in cited])
@@ -540,12 +576,22 @@ def check_traceability(
             msg = f"{uc}: no test yet for {', '.join(untested)}"
             report.error(msg) if strict else report.warn(msg)
 
+    wanted = {i: v for i, v in items.items()
+              if v["verify"] == "test" and v["status"] in ("active", "overridden")}
+    for pid in sorted({v["pattern"] for v in wanted.values()}):
+        mine = [i for i, v in wanted.items() if v["pattern"] == pid]
+        untested = [i for i in mine if i not in cited and i not in promised]
+        report.notes.append(f"{pid}: {sum(i in cited for i in mine)} of {len(mine)} items tested")
+        if untested:
+            msg = f"{pid}: no test yet for {', '.join(untested)}"
+            report.error(msg) if strict else report.warn(msg)
+
     generic = examples_run_generically(root)
     for stem, ids in sorted(examples.items()):
         module = root / "app" / "mapping" / f"{stem.replace('-', '_')}.py"
         missing = [] if generic else [i for i in ids if i not in cited]
         if module.exists() and missing:
-            report.error(
+            report.lag(
                 f"{rel(module, root)} exists but no test runs examples {', '.join(missing)}"
             )
         elif not module.exists() and ids:
@@ -559,7 +605,7 @@ def check_traceability(
 def check_conformance(root: Path, model: Canonical, strict: bool, report: Report) -> None:
     if not (root / "app" / "canonical").exists():
         msg = "app/canonical/ doesn't exist yet: model conformance not checked"
-        report.error(msg) if strict else report.warn(msg)
+        report.lag(msg) if strict else report.warn(msg)
         return
     sys.path.insert(0, str(root))
     try:
@@ -567,7 +613,7 @@ def check_conformance(root: Path, model: Canonical, strict: bool, report: Report
             del sys.modules[name]
         module = importlib.import_module("app.canonical")
     except Exception as exc:  # any import failure is a finding, not a crash
-        report.error(f"cannot import app.canonical: {type(exc).__name__}: {exc}")
+        report.lag(f"cannot import app.canonical: {type(exc).__name__}: {exc}")
         return
     finally:
         sys.path.remove(str(root))
@@ -578,24 +624,24 @@ def check_conformance(root: Path, model: Canonical, strict: bool, report: Report
         cls = getattr(module, name, None)
         if cls is None:
             msg = f"canonical type {name} has no class in app.canonical yet"
-            report.error(msg) if strict else report.warn(msg)
+            report.lag(msg) if strict else report.warn(msg)
             continue
         if "enum" in schema:
             if not (isinstance(cls, type) and issubclass(cls, Enum)):
-                report.error(
+                report.lag(
                     f"app.canonical.{name} should be an Enum (canonical.yaml lists values)"
                 )
                 continue
             values = {str(v.value) for v in cls}
             expected = {str(v) for v in schema["enum"]}
             if values != expected:
-                report.error(
+                report.lag(
                     f"app.canonical.{name} values {sorted(values)} differ from "
                     f"canonical.yaml {sorted(expected)}"
                 )
             continue
         if not (isinstance(cls, type) and issubclass(cls, BaseModel)):
-            report.error(f"app.canonical.{name} should be a Pydantic model")
+            report.lag(f"app.canonical.{name} should be a Pydantic model")
             continue
         props = set((schema.get("properties") or {}).keys())
         fields = {f.alias or key for key, f in cls.model_fields.items()}
@@ -609,11 +655,11 @@ def check_conformance(root: Path, model: Canonical, strict: bool, report: Report
                 )
                 if x
             )
-            report.error(f"app.canonical.{name} fields differ from canonical.yaml: {detail}")
+            report.lag(f"app.canonical.{name} fields differ from canonical.yaml: {detail}")
         required = set(schema.get("required") or [])
         model_required = {f.alias or key for key, f in cls.model_fields.items() if f.is_required()}
         if model_required != required:
-            report.error(
+            report.lag(
                 f"app.canonical.{name} required fields {sorted(model_required)} differ "
                 f"from canonical.yaml {sorted(required)}"
             )
@@ -736,7 +782,8 @@ def check_coverage(root: Path, req_ids: set[str], report: Report) -> None:
         _, _, after = text.partition("\n## Assumptions")
         flagged = set(REQ_ID.findall(after.split("\n## ", 1)[0])) if after else set()
         for i in sorted((set(REQ_ID.findall(text)) & guesses) - flagged):
-            report.error(f"{name}: rests on {i}, an assumption nobody confirmed; list it under '## Assumptions'")
+            report.error(f"{name}: rests on {i}, an assumption nobody confirmed; "
+                         "list it under '## Assumptions'")
 
     path = root / COVERAGE
     if not path.exists():
@@ -1280,8 +1327,9 @@ def check_plan(
 # ---------------------------------------------------------------- main
 
 
-def run(root: Path, strict: bool = False, max_story_lines: int = DEFAULT_STORY_LINES) -> Report:
-    report = Report()
+def run(root: Path, strict: bool = False, max_story_lines: int = DEFAULT_STORY_LINES,
+        change: bool = False) -> Report:
+    report = Report(change=change)
     if not (root / "specs" / "constitution.md").exists():
         report.error("no specs/constitution.md: not a spec-driven repo")
         return report
@@ -1336,7 +1384,7 @@ def run(root: Path, strict: bool = False, max_story_lines: int = DEFAULT_STORY_L
     check_traceability(root, criteria, examples, known, strict, report)  # retired: reported below
     for did, files in sorted(test_citations(root).items()):
         if did in retired:
-            report.error(f"{', '.join(sorted(files))} cites {did}, a retired design item: delete the test "
+            report.lag(f"{', '.join(sorted(files))} cites {did}, a retired design item: delete the test "
                          "or point it at the item that replaced it")
     if (root / PLAN).exists():
         if req_ids and has_use_cases and has_design:
@@ -1359,6 +1407,9 @@ def main(argv: list[str] | None = None) -> int:
         help="unplanned and untested work are errors too (for a finished system)",
     )
     parser.add_argument("--quiet", action="store_true", help="only errors and warnings")
+    parser.add_argument("--change", action="store_true",
+                        help="a change request before its code: differences between the specs and the "
+                             "tests or code are listed as TODO, not errors (spec errors still fail)")
     parser.add_argument("--render-standards", action="store_true",
                         help="write the standards copies from specs/architecture/standards.yaml, then exit")
     parser.add_argument("--max-story-lines", type=int, default=DEFAULT_STORY_LINES,
@@ -1374,13 +1425,16 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print("\n".join(changed) or "standards: the copies are up to date")
         return 0
-    report = run(args.root.resolve(), args.strict, args.max_story_lines)
+    report = run(args.root.resolve(), args.strict, args.max_story_lines, change=args.change)
     for line in report.errors:
         print(f"ERROR  {line}")
+    for line in report.todo:
+        print(f"TODO   {line}")
     for line in report.warnings:
         print(f"WARN   {line}")
     if not args.quiet:
         for line in report.notes:
             print(f"       {line}")
-    print(f"spec_check: {len(report.errors)} errors, {len(report.warnings)} warnings")
+    print(f"spec_check: {len(report.errors)} errors, {len(report.warnings)} warnings"
+          + (f", {len(report.todo)} to do for the change" if args.change else ""))
     return 1 if report.errors else 0

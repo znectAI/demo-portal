@@ -25,6 +25,16 @@ copies are exactly the render; a project block for an unselected pattern, or a d
 cites no project ADR, is an error; once there is a design, the library's signals: a design
 signal (or a requirement kind) whose entry isn't selected is an error, a keyword in the
 requirements or use cases a warning unless the entry is rejected with a reason.
+
+Items (library v4): a pattern's rules have ids, `X4.daily`, rendered as a table in the library
+text. A project inherits them all; in the pattern's project block, one bullet each:
+
+    - **Tailor** `X4.daily`: runs at 02:00.
+    - **Deviation** `X4.daily` (ADR-004): weekly instead.          (replaces the rule, keeps the id)
+    - **Waive** `X4.log-retention` (ADR-005): no application logs are kept.
+    - **Applies** `X4.subject-search`, `X4.subject-export`
+    - **Not applicable** `X4.erase-refused`: nothing can be in progress.   (conditional items only)
+    - **Add** `X4.local.outbox` (test; CR-4): sent rows are deleted after 90 days.
 """
 
 from __future__ import annotations
@@ -48,6 +58,11 @@ DEVIATION = re.compile(r"\*\*Deviation\*\*[^\n]*")
 ADR_ID = re.compile(r"\bADR-\d{3}\b")
 REF_LIKE = re.compile(r"\b(?:R-[A-Z]+-\d+|UC-\d{3}(?:\.AC\d+)?|NFR-\d+|ADR-\d{3}|C-\d+)\b")
 NO_PROJECT_TEXT = "Nothing specific to this project yet."
+ITEM_ID = re.compile(r"[PX]\d+\.(?:local\.)?[a-z][a-z0-9-]*")
+VERIFY = ("test", "check", "review")
+MARKER = re.compile(r"^- \*\*(Tailor|Deviation|Waive|Applies|Not applicable|Add)\*\*\s*(.*)$", re.DOTALL)
+NAMED = re.compile(r"`(" + ITEM_ID.pattern + r")`")
+SOURCE = re.compile(r"\b(?:R-[A-Z]+-\d+|UC-\d{3}(?:\.AC\d+)?|NFR-\d+|ADR-\d{3}|C-\d+|CR-\d+)\b")
 
 
 class StandardsError(ValueError):
@@ -155,6 +170,17 @@ def write_selection(root: Path, sel: dict) -> Path:
 # ---------------------------------------------------------------- render
 
 
+def _items_table(e: dict) -> str:
+    if not e.get("items"):
+        return ""
+    rows = [f"| `{e['id']}.{i['id']}`{' *' if i.get('when') else ''} | {i['rule']} | {i['verify']} |"
+            for i in e["items"]]
+    note = ("\n\n\\* conditional: the project block says whether it applies."
+            if any(i.get("when") for i in e["items"]) else "")
+    return ("\n\n**Items.** Tests cite these ids.\n\n| Id | Rule | Verified by |\n|---|---|---|\n"
+            + "\n".join(rows) + note)
+
+
 def _locked(lib_dir: Path, e: dict, stack: str) -> str:
     binding = (e.get("bindings") or {}).get(stack)
     if binding is None:
@@ -163,6 +189,7 @@ def _locked(lib_dir: Path, e: dict, stack: str) -> str:
     ref = f", reference: {binding['reference']}" if binding.get("reference") else ""
     return (
         (lib_dir / e["file"]).read_text().rstrip()
+        + _items_table(e)
         + f"\n\n**Binding ({stack}, {maturity}{ref}).** "
         + (lib_dir / binding["file"]).read_text().rstrip()
         + "\n"
@@ -268,6 +295,116 @@ def render(root: Path) -> list[str]:
     put(PATTERNS, render_patterns(lib_dir, lib, stack, ids,
                                   patterns.read_text() if patterns.exists() else None))
     return changed
+
+
+# ---------------------------------------------------------------- items
+
+
+def _bullets(block: str) -> list[str]:
+    """The top-level bullets of a project block, each with its indented continuation lines."""
+    out: list[str] = []
+    open_ = False
+    for line in block.splitlines():
+        if line.startswith("- "):
+            out.append(line.rstrip())
+            open_ = True
+        elif open_ and line.startswith((" ", "\t")) and line.strip():
+            out[-1] += " " + line.strip()
+        else:
+            open_ = False
+    return out
+
+
+def pattern_items(root: Path, report: Any = None, has_design: bool = False) -> dict[str, dict]:
+    """The effective items of the selected patterns: {id: {pattern, verify, status, local}}.
+    status is active, overridden, waived, not-applicable or unstated (a conditional item the
+    project block says nothing about). Empty for a library without items. With a report, the
+    block's item bullets are checked."""
+    try:
+        lib = load_library(root / LIBRARY_DIR)
+        ids = selected_ids(load_selection(root))
+    except (StandardsError, yaml.YAMLError, OSError):
+        return {}
+    known = entries(lib)
+    out: dict[str, dict] = {}
+    for pid in ids:
+        for item in (known.get(pid) or {}).get("items") or []:
+            out[f"{pid}.{item['id']}"] = {
+                "pattern": pid, "verify": item["verify"], "local": False,
+                "status": "unstated" if item.get("when") else "active",
+                "conditional": bool(item.get("when"))}
+    if not out or not (root / PATTERNS).exists():
+        return out
+    with_items = {v["pattern"] for v in out.values()}
+    adrs = {p.name[:7] for p in (root / DECISIONS).glob("ADR-*.md")}
+    changes = root / "specs/change-requests.md"
+    recorded = set(re.findall(r"\bCR-\d+\b", changes.read_text())) if changes.exists() else set()
+    refs = known_references(root) | recorded
+
+    def error(text: str) -> None:
+        if report is not None:
+            report.error(f"{PATTERNS}: {text}")
+
+    for pid, _, block in parse_patterns((root / PATTERNS).read_text())[1]:
+        if pid not in with_items or block is None:
+            continue
+        for bullet in _bullets(block):
+            m = MARKER.match(bullet)
+            if not m:
+                continue
+            kind, rest = m.group(1), m.group(2)
+            head = rest.split(":", 1)[0]
+            named = NAMED.findall(head)
+            if not named:
+                error(f"a **{kind}** in {pid} names no item id (`{pid}.<name>`)")
+                continue
+            if kind == "Add":
+                new = named[0]
+                if not new.startswith(f"{pid}.local."):
+                    error(f"an added item in {pid} is named `{pid}.local.<name>`, not `{new}`")
+                    continue
+                if new in out:
+                    error(f"`{new}` is added twice")
+                    continue
+                verify = next((v for v in VERIFY if re.search(rf"\(\s*{v}\b", head)), None)
+                if verify is None:
+                    error(f"`{new}` doesn't say how it is verified: (test|check|review; source)")
+                sources = set(SOURCE.findall(head))
+                if not sources:
+                    error(f"`{new}` names no requirement, use case, ADR or CR it implements")
+                for bad in sorted(sources - refs):
+                    error(f"`{new}` cites {bad}, which doesn't exist")
+                out[new] = {"pattern": pid, "verify": verify or "test", "local": True,
+                            "status": "active", "conditional": False}
+                continue
+            cited = set(ADR_ID.findall(head.replace("P-ADR-", "")))
+            if kind in ("Deviation", "Waive"):
+                if not cited:
+                    error(f"a **{kind}** of {', '.join(named)} cites no project ADR")
+                for bad in sorted(cited - adrs):
+                    error(f"a **{kind}** of {', '.join(named)} cites {bad}, which doesn't exist")
+            for name in named:
+                item = out.get(name)
+                if item is None or item["pattern"] != pid:
+                    error(f"{pid} has no item `{name}`")
+                elif kind == "Waive":
+                    item["status"] = "waived"
+                elif kind == "Deviation":
+                    item["status"] = "overridden"
+                elif kind == "Applies":
+                    item["status"] = "active"
+                elif kind == "Not applicable":
+                    if not item["conditional"]:
+                        error(f"`{name}` isn't conditional: waive it, citing a project ADR")
+                    elif ":" not in rest or not rest.split(":", 1)[1].strip():
+                        error(f"**Not applicable** `{name}` gives no reason")
+                    else:
+                        item["status"] = "not-applicable"
+    unstated = sorted(i for i, v in out.items() if v["status"] == "unstated")
+    if unstated and has_design:
+        error(f"say whether these apply (**Applies** or **Not applicable** with a reason): "
+              f"{', '.join(unstated)}")
+    return out
 
 
 # ---------------------------------------------------------------- signals
@@ -446,6 +583,7 @@ def check(root: Path, report: Any, has_design: bool) -> None:
                 report.warn(f"{eid} ({known[eid]['name']}) may apply: {'; '.join(weak[:3])}. Select it, "
                             f"or reject it with a reason in {SELECTION}")
     _check_copies(root, lib_dir, lib, stack, [i for i in ids if i in known], report)
+    pattern_items(root, report, has_design)
 
 
 def _check_copies(root: Path, lib_dir: Path, lib: dict, stack: str, ids: list[str], report: Any) -> None:
