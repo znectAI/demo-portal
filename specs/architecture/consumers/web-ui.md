@@ -66,15 +66,19 @@ Every error view model except field messages carries `reference`, the first 8 ch
 request's trace id, and the UI shows it with the message (P-ADR-007, CR-2); an unexpected error is
 EX-WEB-21.
 
-The slot list (EX-WEB-1) gives each day its display `times` and, in the same order, the `slots`
-they stand for as UTC `start`/`end` instants: the UI shows the times and sends the chosen slot's
-instants on, so nothing is rebuilt from local display strings (S-009).
+The slot list (EX-WEB-22, CR-6) gives each day its business-local calendar `day` (`YYYY-MM-DD`),
+its display `date` label, the `times` shown and, in the same order, the `slots` they stand for as
+UTC `start`/`end` instants: the UI places days in the calendar by `day` — it never parses the
+`date` label or guesses the year — and sends the chosen slot's instants on, so nothing is rebuilt
+from local display strings (S-009). EX-WEB-1 (the same mapping without `day`) is superseded by
+EX-WEB-22 (CR-6).
 
 ## Mapping
 
 ```yaml
 id: EX-WEB-1
 mapping: to_slot_list_view
+retired: Superseded by EX-WEB-22 (CR-6)
 input:
   slots:
     - start_time: "2026-12-01T14:00:00Z"
@@ -83,6 +87,24 @@ input:
 output:
   days:
     - date: "Tuesday 1 December"
+      times: ["09:00"]
+      slots:
+        - start: "2026-12-01T14:00:00Z"
+          end: "2026-12-01T14:30:00Z"
+```
+
+```yaml
+id: EX-WEB-22
+mapping: to_slot_list_view
+input:
+  slots:
+    - start_time: "2026-12-01T14:00:00Z"
+      end_time: "2026-12-01T14:30:00Z"
+  timezone: "America/New_York"
+output:
+  days:
+    - day: "2026-12-01"
+      date: "Tuesday 1 December"
       times: ["09:00"]
       slots:
         - start: "2026-12-01T14:00:00Z"
