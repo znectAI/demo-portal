@@ -86,24 +86,24 @@ def _slot(start_utc: datetime, end_utc: datetime) -> SimpleNamespace:
     return SimpleNamespace(start_time=start_utc, end_time=end_utc)
 
 
-@pytest.mark.req("EX-WEB-1")
-def test_ex_web_1_groups_by_local_day_and_renders_local_hhmm():
-    # EX-WEB-1's literal output is illustrative: 09:00Z is 10:00 local under Amsterdam in
-    # December and 2026-12-01 is a Tuesday. The dedicated test pins the real conversion.
-    first = _slot(datetime(2026, 12, 1, 8, 0, tzinfo=UTC), datetime(2026, 12, 1, 8, 30, tzinfo=UTC))
-    second = _slot(
-        datetime(2026, 12, 1, 8, 30, tzinfo=UTC), datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+@pytest.mark.req("UC-001.AC1", "EX-WEB-22")
+def test_ex_web_22_matches_example_byte_for_byte():
+    # EX-WEB-22 byte-for-byte: a single 14:00Z slot under America/New_York (UTC-5 in
+    # December) renders as 09:00 local on Tuesday 1 December, with the business-local
+    # calendar date carried as a leading ``day`` key.
+    first = _slot(
+        datetime(2026, 12, 1, 14, 0, tzinfo=UTC), datetime(2026, 12, 1, 14, 30, tzinfo=UTC)
     )
-    view = to_slot_list_view([first, second], timezone="Europe/Amsterdam")
+    view = to_slot_list_view([first], timezone="America/New_York")
 
     assert view == {
         "days": [
             {
+                "day": "2026-12-01",
                 "date": "Tuesday 1 December",
-                "times": ["09:00", "09:30"],
+                "times": ["09:00"],
                 "slots": [
-                    {"start": "2026-12-01T08:00:00Z", "end": "2026-12-01T08:30:00Z"},
-                    {"start": "2026-12-01T08:30:00Z", "end": "2026-12-01T09:00:00Z"},
+                    {"start": "2026-12-01T14:00:00Z", "end": "2026-12-01T14:30:00Z"},
                 ],
             }
         ]
@@ -111,11 +111,11 @@ def test_ex_web_1_groups_by_local_day_and_renders_local_hhmm():
     assert "noSlots" not in view
 
 
-@pytest.mark.req("EX-WEB-1")
-def test_ex_web_1_groups_across_local_days_ascending_and_pins_day_format():
+@pytest.mark.req("UC-001.AC1", "EX-WEB-22")
+def test_ex_web_22_groups_across_local_days_ascending_and_pins_day_format():
     # Slots given out of order. Amsterdam is UTC+1 in December, so each 08:00/10:00Z start
     # renders one hour later locally; 2 Dec is a Wednesday and 25 Dec a Friday (pins the
-    # un-padded day number in "Friday 25 December").
+    # un-padded day number in "Friday 25 December"). Each day's real date rides as ``day``.
     wednesday = _slot(
         datetime(2026, 12, 2, 8, 0, tzinfo=UTC), datetime(2026, 12, 2, 8, 30, tzinfo=UTC)
     )
@@ -130,16 +130,19 @@ def test_ex_web_1_groups_across_local_days_ascending_and_pins_day_format():
     assert view == {
         "days": [
             {
+                "day": "2026-12-01",
                 "date": "Tuesday 1 December",
                 "times": ["09:00"],
                 "slots": [{"start": "2026-12-01T08:00:00Z", "end": "2026-12-01T08:30:00Z"}],
             },
             {
+                "day": "2026-12-02",
                 "date": "Wednesday 2 December",
                 "times": ["09:00"],
                 "slots": [{"start": "2026-12-02T08:00:00Z", "end": "2026-12-02T08:30:00Z"}],
             },
             {
+                "day": "2026-12-25",
                 "date": "Friday 25 December",
                 "times": ["11:00"],
                 "slots": [{"start": "2026-12-25T10:00:00Z", "end": "2026-12-25T10:30:00Z"}],
@@ -149,10 +152,11 @@ def test_ex_web_1_groups_across_local_days_ascending_and_pins_day_format():
     assert "noSlots" not in view
 
 
-@pytest.mark.req("EX-WEB-1")
-def test_ex_web_1_slots_parallel_to_sorted_times():
+@pytest.mark.req("UC-001.AC1", "EX-WEB-22")
+def test_ex_web_22_slots_parallel_to_sorted_times_with_local_dates():
     # Slots given reverse-chronologically within one day: ``slots`` must follow the sorted
-    # ``times`` by index (P1 hands ``slots[i]`` to the ``times[i]`` button).
+    # ``times`` by index (P1 hands ``slots[i]`` to the ``times[i]`` button), and ``day``
+    # stays the single business-local date of that day.
     later = _slot(datetime(2026, 12, 1, 9, 0, tzinfo=UTC), datetime(2026, 12, 1, 9, 30, tzinfo=UTC))
     earlier = _slot(
         datetime(2026, 12, 1, 8, 0, tzinfo=UTC), datetime(2026, 12, 1, 8, 30, tzinfo=UTC)
@@ -160,6 +164,7 @@ def test_ex_web_1_slots_parallel_to_sorted_times():
     view = to_slot_list_view([later, earlier], timezone="Europe/Amsterdam")
 
     day = view["days"][0]
+    assert day["day"] == "2026-12-01"
     assert day["times"] == ["09:00", "10:00"]
     assert day["slots"] == [
         {"start": "2026-12-01T08:00:00Z", "end": "2026-12-01T08:30:00Z"},
