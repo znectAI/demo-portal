@@ -1,0 +1,249 @@
+"""The opt-in HTML requirement report (issue #107).
+
+This story is a development tool with no use case of its own (see the plan's Status
+header: "Use case: none, Criteria: none"). Its ``req`` ids therefore cite the decisions
+the work attaches to, mirroring ``tests/test_issue_94_spec.py``:
+
+- ``P-ADR-001`` — the report renders the traceability ("which requirement each test
+  proves") that P-ADR-001 makes machine-checkable;
+- ``P-ADR-005`` — the pinned ``pytest-html`` dev dependency extends the pytest dev
+  stack P-ADR-005 names.
+
+Each test runs pytest in a subprocess on a small test file written to a temporary
+folder, exactly as the plan's "Report contract" prescribes, and asserts on the
+generated ``report.html``.
+"""
+
+import importlib
+import re
+import subprocess
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parent.parent
+_REQUIREMENTS_DEV_IN = _ROOT / "requirements-dev.in"
+_REQUIREMENTS_DEV_TXT = _ROOT / "requirements-dev.txt"
+_REQUIREMENTS_IN = _ROOT / "requirements.in"
+_REQUIREMENTS_TXT = _ROOT / "requirements.txt"
+_GITIGNORE = _ROOT / ".gitignore"
+_README = _ROOT / "README.md"
+
+_REPORT_COMMAND = (
+    "python -m pytest -p devtools.requirement_report --html=report.html --self-contained-html"
+)
+
+# A small stand-in for a real test file: one id, two ids, none, and an id carrying "<".
+_CASES = '''\
+import pytest
+
+
+@pytest.mark.req("UC-004.AC3")
+def test_one_req():
+    pass
+
+
+@pytest.mark.req("UC-004.AC3", "UC-004.AC4")
+def test_two_reqs():
+    pass
+
+
+def test_no_req():
+    pass
+
+
+@pytest.mark.req("req<1")
+def test_escaping():
+    pass
+'''
+
+
+class _TablesParser(HTMLParser):
+    """Collect each ``<table>``'s rows of cell texts, ignoring nested markup."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.tables: list[list[list[str]]] = []
+        self._table: list[list[str]] | None = None
+        self._row: list[str] | None = None
+        self._cell: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag == "table":
+            self._table = []
+            self.tables.append(self._table)
+        elif self._table is not None and tag == "tr":
+            self._row = []
+            self._table.append(self._row)
+        elif self._row is not None and tag in ("th", "td"):
+            self._cell = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("th", "td") and self._cell is not None:
+            self._row.append("".join(self._cell).strip())
+            self._cell = None
+
+    def handle_data(self, data: str) -> None:
+        if self._cell is not None:
+            self._cell.append(data)
+
+
+def _run_pytest(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def _tables(html_text: str) -> list[list[list[str]]]:
+    parser = _TablesParser()
+    parser.feed(html_text)
+    return parser.tables
+
+
+def _results_table(tables: list[list[list[str]]]):
+    for table in tables:
+        for header_idx, row in enumerate(table):
+            if "Result" in row and "Test" in row:
+                return table, header_idx
+    return None, None
+
+
+def _requirement_header(html_text: str) -> list[str]:
+    """The header cells of the results table (empty when there is no results table)."""
+    table, header_idx = _results_table(_tables(html_text))
+    return table[header_idx] if table is not None else []
+
+
+def _cells_by_function(html_text: str) -> dict[str, str]:
+    """Map each result row's test function name to its Requirement-column cell text."""
+    table, header_idx = _results_table(_tables(html_text))
+    if table is None or "Requirement" not in table[header_idx]:
+        return {}
+    req_idx = table[header_idx].index("Requirement")
+    name_idx = table[header_idx].index("Test")
+    cells = {}
+    for row in table[header_idx + 1 :]:
+        if len(row) > max(req_idx, name_idx):
+            cells[row[name_idx].rsplit("::", 1)[-1]] = row[req_idx]
+    return cells
+
+
+def _package_names(text: str) -> list[str]:
+    return [
+        line.split("==", 1)[0]
+        for line in text.splitlines()
+        if re.match(r"^[a-z0-9._-]+==", line)
+    ]
+
+
+@pytest.fixture(scope="module")
+def temp_test_file(tmp_path_factory) -> Path:
+    path = tmp_path_factory.mktemp("req-report-cases") / "test_report_cases.py"
+    path.write_text(_CASES)
+    return path
+
+
+@pytest.fixture(scope="module")
+def report_html(tmp_path_factory, temp_test_file: Path) -> Path:
+    """Run pytest once with the plugin and return the generated ``report.html``."""
+    out = tmp_path_factory.mktemp("req-report-out") / "report.html"
+    result = _run_pytest(
+        [
+            "-p",
+            "devtools.requirement_report",
+            f"--html={out}",
+            "--self-contained-html",
+            str(temp_test_file),
+        ],
+        cwd=_ROOT,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return out
+
+
+@pytest.mark.req("P-ADR-005")
+def test_ac1_pytest_html_is_a_dev_only_dependency() -> None:
+    """AC1: the three report pins live in the dev requirements, not the app's."""
+    assert "pytest-html" in _REQUIREMENTS_DEV_IN.read_text().splitlines()
+
+    names = _package_names(_REQUIREMENTS_DEV_TXT.read_text())
+    assert "jinja2" in names
+    assert "pytest-html" in names
+    assert "pytest-metadata" in names
+    # Alphabetical place, per the plan.
+    assert names.index("iniconfig") < names.index("jinja2") < names.index("jsonschema")
+    assert (
+        names.index("pytest")
+        < names.index("pytest-html")
+        < names.index("pytest-metadata")
+        < names.index("python-dotenv")
+    )
+
+    for name in ("pytest-html", "jinja2", "pytest-metadata"):
+        assert name not in _REQUIREMENTS_IN.read_text().splitlines()
+        assert name not in _package_names(_REQUIREMENTS_TXT.read_text())
+
+
+@pytest.mark.req("P-ADR-005")
+def test_ac1_dev_dependencies_import() -> None:
+    """AC1: the pins resolve — ``pytest_html``, ``jinja2`` and ``pytest_metadata`` import."""
+    for module in ("pytest_html", "jinja2", "pytest_metadata"):
+        assert importlib.import_module(module) is not None
+
+
+@pytest.mark.req("P-ADR-001")
+def test_ac2_requirement_column_lists_each_tests_ids(report_html: Path) -> None:
+    """AC2: one id, two comma-separated ids, and a dash for a marker-less test."""
+    cells = _cells_by_function(report_html.read_text())
+    assert cells["test_one_req"] == "UC-004.AC3"
+    assert cells["test_two_reqs"] == "UC-004.AC3, UC-004.AC4"
+    assert cells["test_no_req"] == "-"
+    assert "Requirement" in _requirement_header(report_html.read_text())
+
+
+@pytest.mark.req("P-ADR-001")
+def test_ac3_angle_bracket_id_is_escaped(report_html: Path) -> None:
+    """AC3: an id containing ``<`` appears as ``&lt;``, never as a raw ``<``."""
+    source = report_html.read_text()
+    assert "req&lt;1" in source
+    assert "req<1" not in source
+
+
+@pytest.mark.req("P-ADR-001")
+def test_ac4_html_without_plugin_has_no_requirement_column(
+    temp_test_file: Path, tmp_path: Path
+) -> None:
+    """AC4: ``--html`` without ``-p devtools.requirement_report`` adds no column."""
+    out = tmp_path / "report-no-plugin.html"
+    result = _run_pytest(
+        [f"--html={out}", "--self-contained-html", str(temp_test_file)],
+        cwd=_ROOT,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert out.exists()
+    header = _requirement_header(out.read_text())
+    assert header, "no results table found in the report"
+    assert "Requirement" not in header
+
+
+@pytest.mark.req("P-ADR-001")
+def test_ac4_plain_pytest_writes_no_report_file(temp_test_file: Path, tmp_path: Path) -> None:
+    """AC4: a plain ``pytest -q`` run writes no ``report.html``."""
+    cwd = tmp_path / "plain-run"
+    cwd.mkdir()
+    result = _run_pytest(["-q", str(temp_test_file)], cwd=cwd)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (cwd / "report.html").exists()
+
+
+@pytest.mark.req("P-ADR-001")
+def test_ac5_report_is_gitignored_and_documented() -> None:
+    """AC5: ``report.html`` is ignored and README documents the report command."""
+    assert "report.html" in _GITIGNORE.read_text().splitlines()
+    assert _REPORT_COMMAND in _README.read_text()
