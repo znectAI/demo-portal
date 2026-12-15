@@ -13,4 +13,13 @@ Each story labelled `ready` is built by the znectAI pipeline (plan, tests first,
 review) and reviewed by a person before it merges. The rules everyone follows, people and agents,
 are in [`specs/constitution.md`](specs/constitution.md).
 
+## Test report
+
+Run at repo root to write an HTML report whose results table includes a "Requirement" column (the
+`req` marker ids each test proves):
+
+```
+python -m pytest -p devtools.requirement_report --html=report.html --self-contained-html
+```
+
 Repo: `znectAI/demo-portal` · created from the znectAI project template (standards v1).
