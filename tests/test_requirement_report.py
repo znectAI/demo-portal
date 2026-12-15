@@ -36,7 +36,7 @@ _REPORT_COMMAND = (
 )
 
 # A small stand-in for a real test file: one id, two ids, none, and an id carrying "<".
-_CASES = '''\
+_CASES = """\
 import pytest
 
 
@@ -57,7 +57,7 @@ def test_no_req():
 @pytest.mark.req("req<1")
 def test_escaping():
     pass
-'''
+"""
 
 
 class _TablesParser(HTMLParser):
@@ -136,9 +136,7 @@ def _cells_by_function(html_text: str) -> dict[str, str]:
 
 def _package_names(text: str) -> list[str]:
     return [
-        line.split("==", 1)[0]
-        for line in text.splitlines()
-        if re.match(r"^[a-z0-9._-]+==", line)
+        line.split("==", 1)[0] for line in text.splitlines() if re.match(r"^[a-z0-9._-]+==", line)
     ]
 
 
