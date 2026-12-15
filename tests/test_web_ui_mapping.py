@@ -430,6 +430,15 @@ def test_ex_web_6_timezone_message():
     }
 
 
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_notification_email_message():
+    # The new pair maps to the settings form's notificationEmail field with EX-WEB-6's
+    # email message; it travels as a tuple from ``InvalidSettings.errors``.
+    assert to_field_errors_view(errors=[("owner_notification_email", "invalid_email")]) == {
+        "fieldErrors": {"notificationEmail": "Enter a valid email address, like name@example.com."}
+    }
+
+
 # ------------------------------------------------------------ to_privacy_notice_view (S-022)
 
 
