@@ -337,9 +337,7 @@ def test_ex_web_6_422_invalid_notification_email(applied_migrations):
 
     assert response.status_code == 422
     assert response.json() == {
-        "fieldErrors": {
-            "notificationEmail": "Enter a valid email address, like name@example.com."
-        }
+        "fieldErrors": {"notificationEmail": "Enter a valid email address, like name@example.com."}
     }
 
 
