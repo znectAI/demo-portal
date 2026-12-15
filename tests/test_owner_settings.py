@@ -267,6 +267,83 @@ def test_update_settings_rejects_empty_timezone_on_first_save(applied_migrations
     assert exc_info.value.errors == [("business_timezone", "invalid")]
 
 
+# --------------------------------------- notification email validation (EX-WEB-6 / EX-WEB-17)
+
+
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_invalid_email_without_at_refused_without_writing(applied_migrations):
+    # First save (no settings row yet): a malformed address (no "@") is refused and
+    # nothing is written — no settings row, no audit row.
+    with pytest.raises(settings_service.InvalidSettings) as exc_info:
+        settings_service.update_settings(
+            applied_migrations, EMAIL, _command(owner_notification_email="not-an-email")
+        )
+
+    assert exc_info.value.errors == [("owner_notification_email", "invalid_email")]
+    assert _load_settings(applied_migrations) is None
+    assert _audit_rows(applied_migrations) == []
+
+
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_empty_email_refused_without_writing(applied_migrations):
+    with pytest.raises(settings_service.InvalidSettings) as exc_info:
+        settings_service.update_settings(
+            applied_migrations, EMAIL, _command(owner_notification_email="")
+        )
+
+    assert exc_info.value.errors == [("owner_notification_email", "invalid_email")]
+    assert _load_settings(applied_migrations) is None
+    assert _audit_rows(applied_migrations) == []
+
+
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_invalid_email_on_resave_keeps_stored_settings(applied_migrations):
+    # The check runs on every save, not just the first: a re-save with a bad address keeps
+    # the stored row and records no new audit row.
+    _seed_settings(applied_migrations, owner_notification_email="before@example.com")
+
+    with pytest.raises(settings_service.InvalidSettings) as exc_info:
+        settings_service.update_settings(
+            applied_migrations, EMAIL, _command(owner_notification_email="not-an-email")
+        )
+
+    assert exc_info.value.errors == [("owner_notification_email", "invalid_email")]
+    stored = _load_settings(applied_migrations)
+    assert stored is not None
+    assert stored.owner_notification_email == "before@example.com"
+    assert _audit_rows(applied_migrations) == []
+
+
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_invalid_email_and_slot_length_report_both_pairs(applied_migrations):
+    with pytest.raises(settings_service.InvalidSettings) as exc_info:
+        settings_service.update_settings(
+            applied_migrations,
+            EMAIL,
+            _command(slot_length_minutes=20, owner_notification_email="not-an-email"),
+        )
+
+    # The errors list order is not part of the contract; assert membership.
+    assert set(exc_info.value.errors) == {
+        ("slot_length_minutes", "invalid"),
+        ("owner_notification_email", "invalid_email"),
+    }
+    assert _load_settings(applied_migrations) is None
+    assert _audit_rows(applied_migrations) == []
+
+
+@pytest.mark.req("EX-WEB-17")
+def test_ex_web_17_mixed_case_email_saves_verbatim(applied_migrations):
+    typed = "Owner.Name+Tag@Example.COM"
+    result = settings_service.update_settings(
+        applied_migrations, EMAIL, _command(owner_notification_email=typed)
+    )
+
+    # Stored exactly as typed, never the validator's normalised form.
+    assert result.owner_notification_email == typed
+    assert _load_settings(applied_migrations).owner_notification_email == typed
+
+
 # ---------------------------------------------------------------- get_settings_view
 
 

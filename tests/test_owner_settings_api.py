@@ -321,6 +321,70 @@ def test_settings_post_422_invalid_timezone(applied_migrations):
     assert response.json() == {"fieldErrors": {"timeZone": "Choose a valid time zone."}}
 
 
+# ------------------------------------------------- notification email (EX-WEB-6 / EX-WEB-17)
+
+
+@pytest.mark.req("EX-WEB-6")
+def test_ex_web_6_422_invalid_notification_email(applied_migrations):
+    with _client(applied_migrations) as client:
+        login = _login(client, applied_migrations)
+        csrf = login.json()["csrfToken"]
+        response = client.post(
+            "/ui/api/settings",
+            json=_settings_payload(notificationEmail="not-an-email"),
+            headers={"X-CSRF-Token": csrf},
+        )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "fieldErrors": {
+            "notificationEmail": "Enter a valid email address, like name@example.com."
+        }
+    }
+
+
+@pytest.mark.req("EX-WEB-6", "EX-WEB-17")
+def test_ex_web_6_422_invalid_email_and_slot_length_report_both(applied_migrations):
+    with _client(applied_migrations) as client:
+        login = _login(client, applied_migrations)
+        csrf = login.json()["csrfToken"]
+        response = client.post(
+            "/ui/api/settings",
+            json=_settings_payload(slotLengthMinutes=20, notificationEmail="not-an-email"),
+            headers={"X-CSRF-Token": csrf},
+        )
+
+    assert response.status_code == 422
+    # fieldErrors is an unordered dict; assert both keys with their exact messages.
+    assert response.json() == {
+        "fieldErrors": {
+            "notificationEmail": "Enter a valid email address, like name@example.com.",
+            "slotLengthMinutes": "Choose an appointment length of 15, 30, 45 or 60 minutes.",
+        }
+    }
+
+
+@pytest.mark.req("EX-WEB-17")
+def test_ex_web_17_valid_email_saves_and_echoes_back(applied_migrations):
+    typed = "Owner.Name+Tag@Example.COM"
+    with _client(applied_migrations) as client:
+        login = _login(client, applied_migrations)
+        csrf = login.json()["csrfToken"]
+        response = client.post(
+            "/ui/api/settings",
+            json=_settings_payload(notificationEmail=typed),
+            headers={"X-CSRF-Token": csrf},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["settings"]["notificationEmail"] == typed
+
+    # The stored value is the address as typed, not the validator's normalised form.
+    with sa.create_engine(applied_migrations).connect() as conn:
+        stored = conn.execute(sa.select(tables.settings.c.owner_notification_email)).scalar_one()
+    assert stored == typed
+
+
 # ---------------------------------------------------------------- UC-004.AC3
 
 
