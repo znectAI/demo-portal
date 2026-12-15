@@ -24,6 +24,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 
 _ROOT = Path(__file__).resolve().parent.parent
 _REQUIREMENTS_DEV_IN = _ROOT / "requirements-dev.in"
@@ -155,6 +156,18 @@ def _package_names(text: str) -> list[str]:
     return [
         line.split("==", 1)[0] for line in text.splitlines() if re.match(r"^[a-z0-9._-]+==", line)
     ]
+
+
+def _pinned_version(text: str, name: str) -> str:
+    """The version string for the ``name==version`` pin in ``text``.
+
+    Splits the matching line on its first ``==``; raises ``AssertionError`` (naming
+    ``name``) when no ``name==version`` line exists.
+    """
+    for line in text.splitlines():
+        if line.startswith(name + "=="):
+            return line.split("==", 1)[1]
+    raise AssertionError(f"{name} has no == pin in the requirements file")
 
 
 def _require_report_plugin() -> None:
@@ -291,3 +304,18 @@ def test_ac5_report_is_gitignored_and_documented() -> None:
     _require_report_plugin()
     assert "report.html" in _GITIGNORE.read_text().splitlines()
     assert _REPORT_COMMAND in _README.read_text()
+
+
+@pytest.mark.req("P-ADR-005")
+def test_jinja2_dev_pin_is_3_1_6_or_later() -> None:
+    """AC1/AC2: the dev ``jinja2`` pin is 3.1.6 or later, compared numerically.
+
+    There is no importable symbol for a version bump, so the not-yet-bumped pin is
+    this assertion — it names the missing behaviour, rather than a bare comparison
+    or the report-plugin guard (which is this file's #107 feature, already built).
+    """
+    pinned = _pinned_version(_REQUIREMENTS_DEV_TXT.read_text(), "jinja2")
+    assert Version(pinned) >= Version("3.1.6"), (
+        f"jinja2 dev pin must be 3.1.6 or later to close CVE-2025-27516, "
+        f"but it is pinned at {pinned}"
+    )
