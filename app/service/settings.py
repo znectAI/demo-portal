@@ -1,10 +1,11 @@
 """Owner settings service (S-013): validate, persist and read the booking settings.
 
 ``update_settings`` updates the single ``settings`` row — inserting it on the first
-save — after validating the slot length (15/30/45/60, R-RULE-9) and, on the first save
-only, the business time zone (a real IANA zone). The time zone is set once: once a row
-exists the stored value is kept regardless of the command's value, so it never changes
-after the first save. Every save writes one ``settings_change`` audit row whose
+save — after validating the slot length (15/30/45/60, R-RULE-9), the notification email
+address (a real email address, on every save; EX-WEB-6 / EX-WEB-17) and, on the first
+save only, the business time zone (a real IANA zone). The time zone is set once: once a
+row exists the stored value is kept regardless of the command's value, so it never
+changes after the first save. Every save writes one ``settings_change`` audit row whose
 ``detail`` is JSON of ``{field: {"old": x, "new": y}}`` for each field that changed.
 
 ``get_settings_view`` assembles the three reads the screen needs — the settings row, the
@@ -16,6 +17,8 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
+
+import email_validator
 
 from app.canonical.enums import AuditEventType
 from app.canonical.models import Appointment, GoogleConnection, Settings
@@ -66,6 +69,21 @@ def _is_valid_timezone(value: str) -> bool:
     return True
 
 
+def _is_valid_email(value: str) -> bool:
+    """Return ``True`` when ``value`` is a well-formed email address.
+
+    ``check_deliverability=False`` keeps the check offline — no network or DNS call —
+    while still rejecting empty and malformed addresses (R-INT-13 / EX-WEB-6).
+    """
+    if not value:
+        return False
+    try:
+        email_validator.validate_email(value, check_deliverability=False)
+    except email_validator.EmailNotValidError:
+        return False
+    return True
+
+
 def list_flagged_appointments(database_url: str, now: datetime) -> list[Appointment]:
     """Return the owner's upcoming flagged appointments (S-015 / EX-WEB-4).
 
@@ -97,10 +115,11 @@ def update_settings(
 ) -> Settings:
     """Validate and persist the settings, auditing each changed field.
 
-    Raises ``InvalidSettings`` without writing when the slot length is not 15/30/45/60
-    or, on the first save, the time zone is empty or not a real IANA zone. The time
-    zone is set once (R-RULE-9 / UC-004.AC4): a re-save keeps the stored zone and never
-    re-validates the command's value for it.
+    Raises ``InvalidSettings`` without writing when the slot length is not 15/30/45/60,
+    the notification email is empty or not a well-formed address (checked on every save,
+    EX-WEB-6 / EX-WEB-17), or, on the first save, the time zone is empty or not a real
+    IANA zone. The time zone is set once (R-RULE-9 / UC-004.AC4): a re-save keeps the
+    stored zone and never re-validates the command's value for it.
     """
     with db.transaction(database_url) as conn:
         existing = settings_repo.load_settings(conn)
@@ -108,6 +127,8 @@ def update_settings(
         errors: list[tuple[str, str]] = []
         if command.slot_length_minutes not in _SLOT_LENGTH_OPTIONS:
             errors.append(("slot_length_minutes", "invalid"))
+        if not _is_valid_email(command.owner_notification_email):
+            errors.append(("owner_notification_email", "invalid_email"))
         if existing is None and not _is_valid_timezone(command.business_timezone):
             errors.append(("business_timezone", "invalid"))
         if errors:

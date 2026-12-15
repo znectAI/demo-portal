@@ -27,7 +27,7 @@ _REMINDER_OPTIONS = [
     {"value": "none", "label": "No reminder", "default": False},
 ]
 
-# Canonical ``(field, code)`` → (form field name, EX-WEB-6 message). Only these three map.
+# Canonical ``(field, code)`` → (form field name, EX-WEB-6 message). Only these pairs map.
 
 
 def _as_aware(value: datetime | str) -> datetime:
@@ -259,6 +259,10 @@ _FIELD_ERROR_MESSAGES: dict[tuple[str, str], tuple[str, str]] = {
         "Choose an appointment length of 15, 30, 45 or 60 minutes.",
     ),
     ("business_timezone", "invalid"): ("timeZone", "Choose a valid time zone."),
+    ("owner_notification_email", "invalid_email"): (
+        "notificationEmail",
+        "Enter a valid email address, like name@example.com.",
+    ),
 }
 
 
