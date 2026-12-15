@@ -15,9 +15,11 @@ generated ``report.html``.
 """
 
 import importlib
+import json
 import re
 import subprocess
 import sys
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -54,7 +56,11 @@ def test_no_req():
     pass
 
 
-@pytest.mark.req("req<1")
+# Through a variable: the spec checker reads literal ids as citations, and this is not one.
+ESCAPING_ID = "req<1"
+
+
+@pytest.mark.req(ESCAPING_ID)
 def test_escaping():
     pass
 """
@@ -120,17 +126,28 @@ def _requirement_header(html_text: str) -> list[str]:
     return table[header_idx] if table is not None else []
 
 
+def _json_blob(html_text: str) -> dict:
+    """The report's result rows: ``pytest-html`` 4 keeps them as JSON in the
+    ``data-jsonblob`` attribute, and its bundled script builds the table in the browser."""
+    match = re.search(r'data-jsonblob="([^"]*)"', html_text)
+    assert match, "report has no data-jsonblob attribute"
+    return json.loads(unescape(match.group(1)))
+
+
 def _cells_by_function(html_text: str) -> dict[str, str]:
-    """Map each result row's test function name to its Requirement-column cell text."""
-    table, header_idx = _results_table(_tables(html_text))
-    if table is None or "Requirement" not in table[header_idx]:
+    """Map each result row's test function name to its Requirement cell's HTML.
+
+    The header row is in the page, and locates the column; the cells are in the JSON.
+    """
+    header = _requirement_header(html_text)
+    if "Requirement" not in header:
         return {}
-    req_idx = table[header_idx].index("Requirement")
-    name_idx = table[header_idx].index("Test")
+    req_idx = header.index("Requirement")
     cells = {}
-    for row in table[header_idx + 1 :]:
-        if len(row) > max(req_idx, name_idx):
-            cells[row[name_idx].rsplit("::", 1)[-1]] = row[req_idx]
+    for nodeid, rows in _json_blob(html_text)["tests"].items():
+        cell = re.search(r"<td[^>]*>(.*?)</td>", rows[0]["resultsTableRow"][req_idx])
+        assert cell, f"the Requirement cell for {nodeid} is not a <td>"
+        cells[nodeid.rsplit("::", 1)[-1]] = cell.group(1)
     return cells
 
 
@@ -235,9 +252,9 @@ def test_ac3_angle_bracket_id_is_escaped(
     _require_report_plugin()
     out, result = report_html
     assert result.returncode == 0, result.stdout + result.stderr
-    source = out.read_text()
-    assert "req&lt;1" in source
-    assert "req<1" not in source
+    escaped = _cells_by_function(out.read_text())["test_escaping"]
+    assert escaped == "req&lt;1"
+    assert "<" not in escaped
 
 
 @pytest.mark.req("P-ADR-001")
