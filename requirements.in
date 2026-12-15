@@ -11,6 +11,8 @@ pyotp
 segno
 cryptography
 email-validator
+# needed by email-validator; 2.8.0 (named in this story's plan) has CVE-2026-114605 and CVE-2026-128089
+dnspython>=2.9.2
 # fastapi's built-in telemetry calls opentelemetry._logs.get_logger with the pre-1.46
 # signature; opentelemetry 1.46 changed it (TypeError in every request). Lift when fixed upstream.
 opentelemetry-api<1.46

@@ -30,7 +30,9 @@ click==8.5.1
 cryptography==51.0.1
     # via -r requirements.in
 dnspython==2.9.2
-    # via email-validator
+    # via
+    #   -r requirements.in
+    #   email-validator
 email-validator==2.4.0
     # via -r requirements.in
 fastapi==0.168.1
