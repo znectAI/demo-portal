@@ -44,6 +44,7 @@ stage is checked as far as it goes:
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib
 import re
 import sys
@@ -404,6 +405,23 @@ def check_consumers(root: Path, report: Report) -> dict[str, list[str]]:
 # ---------------------------------------------------------------- traceability
 
 
+def marker_ids(text: str) -> set[str]:
+    """The ids in a Python test file's req(...) calls. Read from the syntax tree, so sample code held
+    in a string (a test of a test tool) is not a citation. A file that doesn't parse is read as text.
+    worker/worker.py has the same function; worker/tests/test_roles.py checks they agree."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return {i for args in REQ_CALL.findall(text) for i in re.findall(r"""["']([^"']+)["']""", args)}
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) == "req":
+            ids = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+            if len(ids) == len(node.args):      # another function called req takes other things too
+                found.update(ids)
+    return found
+
+
 def test_citations(root: Path) -> dict[str, set[str]]:
     """{cited id: {test files}} from pytest req markers and [ID] in Vitest titles."""
     cited: dict[str, set[str]] = {}
@@ -421,8 +439,7 @@ def test_citations(root: Path) -> dict[str, set[str]]:
         text = path.read_text(errors="ignore")
         found: set[str] = set()
         if path.suffix == ".py":
-            for args in REQ_CALL.findall(text):
-                found |= set(re.findall(r"""["']([^"']+)["']""", args))
+            found |= marker_ids(text)
         else:
             found |= set(TS_TITLE_ID.findall(text))
         for cid in found:
