@@ -140,6 +140,17 @@ def _package_names(text: str) -> list[str]:
     ]
 
 
+def _require_report_plugin() -> None:
+    """Fail with the plugin's ``ImportError`` until ``devtools.requirement_report`` exists.
+
+    The report column is the new behaviour under test, and every assertion in this file is
+    a consequence of that module. Importing it here keeps the not-yet-built feature a clean
+    ``ModuleNotFoundError`` rather than a subprocess/fixture error or an unrelated
+    file-content assertion.
+    """
+    importlib.import_module("devtools.requirement_report")
+
+
 @pytest.fixture(scope="module")
 def temp_test_file(tmp_path_factory) -> Path:
     path = tmp_path_factory.mktemp("req-report-cases") / "test_report_cases.py"
@@ -148,8 +159,12 @@ def temp_test_file(tmp_path_factory) -> Path:
 
 
 @pytest.fixture(scope="module")
-def report_html(tmp_path_factory, temp_test_file: Path) -> Path:
-    """Run pytest once with the plugin and return the generated ``report.html``."""
+def report_html(tmp_path_factory, temp_test_file: Path) -> tuple[Path, subprocess.CompletedProcess]:
+    """Run pytest once with the plugin; return ``(report.html, subprocess result)``.
+
+    The return code is asserted by each test — after it has confirmed the plugin exists —
+    so a missing plugin surfaces as the plugin's ``ImportError``, not as a fixture error.
+    """
     out = tmp_path_factory.mktemp("req-report-out") / "report.html"
     result = _run_pytest(
         [
@@ -161,13 +176,13 @@ def report_html(tmp_path_factory, temp_test_file: Path) -> Path:
         ],
         cwd=_ROOT,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    return out
+    return out, result
 
 
 @pytest.mark.req("P-ADR-005")
 def test_ac1_pytest_html_is_a_dev_only_dependency() -> None:
     """AC1: the three report pins live in the dev requirements, not the app's."""
+    _require_report_plugin()
     assert "pytest-html" in _REQUIREMENTS_DEV_IN.read_text().splitlines()
 
     names = _package_names(_REQUIREMENTS_DEV_TXT.read_text())
@@ -191,24 +206,36 @@ def test_ac1_pytest_html_is_a_dev_only_dependency() -> None:
 @pytest.mark.req("P-ADR-005")
 def test_ac1_dev_dependencies_import() -> None:
     """AC1: the pins resolve — ``pytest_html``, ``jinja2`` and ``pytest_metadata`` import."""
+    _require_report_plugin()
     for module in ("pytest_html", "jinja2", "pytest_metadata"):
         assert importlib.import_module(module) is not None
 
 
 @pytest.mark.req("P-ADR-001")
-def test_ac2_requirement_column_lists_each_tests_ids(report_html: Path) -> None:
+def test_ac2_requirement_column_lists_each_tests_ids(
+    report_html: tuple[Path, subprocess.CompletedProcess],
+) -> None:
     """AC2: one id, two comma-separated ids, and a dash for a marker-less test."""
-    cells = _cells_by_function(report_html.read_text())
+    _require_report_plugin()
+    out, result = report_html
+    assert result.returncode == 0, result.stdout + result.stderr
+    source = out.read_text()
+    cells = _cells_by_function(source)
     assert cells["test_one_req"] == "UC-004.AC3"
     assert cells["test_two_reqs"] == "UC-004.AC3, UC-004.AC4"
     assert cells["test_no_req"] == "-"
-    assert "Requirement" in _requirement_header(report_html.read_text())
+    assert "Requirement" in _requirement_header(source)
 
 
 @pytest.mark.req("P-ADR-001")
-def test_ac3_angle_bracket_id_is_escaped(report_html: Path) -> None:
+def test_ac3_angle_bracket_id_is_escaped(
+    report_html: tuple[Path, subprocess.CompletedProcess],
+) -> None:
     """AC3: an id containing ``<`` appears as ``&lt;``, never as a raw ``<``."""
-    source = report_html.read_text()
+    _require_report_plugin()
+    out, result = report_html
+    assert result.returncode == 0, result.stdout + result.stderr
+    source = out.read_text()
     assert "req&lt;1" in source
     assert "req<1" not in source
 
@@ -218,6 +245,7 @@ def test_ac4_html_without_plugin_has_no_requirement_column(
     temp_test_file: Path, tmp_path: Path
 ) -> None:
     """AC4: ``--html`` without ``-p devtools.requirement_report`` adds no column."""
+    _require_report_plugin()
     out = tmp_path / "report-no-plugin.html"
     result = _run_pytest(
         [f"--html={out}", "--self-contained-html", str(temp_test_file)],
@@ -243,5 +271,6 @@ def test_ac4_plain_pytest_writes_no_report_file(temp_test_file: Path, tmp_path: 
 @pytest.mark.req("P-ADR-001")
 def test_ac5_report_is_gitignored_and_documented() -> None:
     """AC5: ``report.html`` is ignored and README documents the report command."""
+    _require_report_plugin()
     assert "report.html" in _GITIGNORE.read_text().splitlines()
     assert _REPORT_COMMAND in _README.read_text()
