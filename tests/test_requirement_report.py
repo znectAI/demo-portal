@@ -308,7 +308,14 @@ def test_ac5_report_is_gitignored_and_documented() -> None:
 
 @pytest.mark.req("P-ADR-005")
 def test_jinja2_dev_pin_is_3_1_6_or_later() -> None:
-    """AC1/AC2: the dev ``jinja2`` pin is 3.1.6 or later, compared numerically."""
-    _require_report_plugin()
+    """AC1/AC2: the dev ``jinja2`` pin is 3.1.6 or later, compared numerically.
+
+    There is no importable symbol for a version bump, so the not-yet-bumped pin is
+    this assertion — it names the missing behaviour, rather than a bare comparison
+    or the report-plugin guard (which is this file's #107 feature, already built).
+    """
     pinned = _pinned_version(_REQUIREMENTS_DEV_TXT.read_text(), "jinja2")
-    assert Version(pinned) >= Version("3.1.6")
+    assert Version(pinned) >= Version("3.1.6"), (
+        f"jinja2 dev pin must be 3.1.6 or later to close CVE-2025-27516, "
+        f"but it is pinned at {pinned}"
+    )
