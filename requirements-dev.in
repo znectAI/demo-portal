@@ -1,5 +1,6 @@
 -r requirements.in
 pytest
+pytest-html
 ruff
 import-linter
 PyYAML
