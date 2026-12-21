@@ -66,6 +66,35 @@ def test_escaping():
     pass
 """
 
+# A second stand-in: a skipped test naming an id, a test whose fixture raises, and a
+# skipped test naming no id. Run in its own subprocess (its own fixture) because the
+# fixture error makes this run exit non-zero, while the existing tests assert
+# ``returncode == 0`` on the shared ``_CASES`` run.
+_ERROR_CASES = """\
+import pytest
+
+
+@pytest.mark.skip(reason="not implemented")
+@pytest.mark.req("UC-001.AC1")
+def test_skipped_with_req():
+    pass
+
+
+@pytest.fixture
+def broken_fixture():
+    raise RuntimeError("boom")
+
+
+@pytest.mark.req("UC-002.AC1")
+def test_setup_error(broken_fixture):
+    pass
+
+
+@pytest.mark.skip(reason="not implemented")
+def test_skipped_no_req():
+    pass
+"""
+
 
 class _TablesParser(HTMLParser):
     """Collect each ``<table>``'s rows of cell texts, ignoring nested markup."""
@@ -209,6 +238,38 @@ def report_html(tmp_path_factory, temp_test_file: Path) -> tuple[Path, subproces
     return out, result
 
 
+@pytest.fixture(scope="module")
+def error_test_file(tmp_path_factory) -> Path:
+    path = tmp_path_factory.mktemp("req-report-error-cases") / "test_report_error_cases.py"
+    path.write_text(_ERROR_CASES)
+    return path
+
+
+@pytest.fixture(scope="module")
+def error_report_html(
+    tmp_path_factory, error_test_file: Path
+) -> tuple[Path, subprocess.CompletedProcess]:
+    """Run pytest once on the error/skip case file; return ``(report.html, result)``.
+
+    This run exits non-zero (the fixture error), so it is kept separate from the
+    shared ``report_html`` run whose tests assert ``returncode == 0``. The report is
+    still written: pytest-html generates it in ``pytest_sessionfinish`` regardless of
+    outcome.
+    """
+    out = tmp_path_factory.mktemp("req-report-error-out") / "report.html"
+    result = _run_pytest(
+        [
+            "-p",
+            "devtools.requirement_report",
+            f"--html={out}",
+            "--self-contained-html",
+            str(error_test_file),
+        ],
+        cwd=_ROOT,
+    )
+    return out, result
+
+
 @pytest.mark.req("P-ADR-005")
 def test_ac1_pytest_html_is_a_dev_only_dependency() -> None:
     """AC1: the three report pins live in the dev requirements, not the app's."""
@@ -319,3 +380,41 @@ def test_jinja2_dev_pin_is_3_1_6_or_later() -> None:
         f"jinja2 dev pin must be 3.1.6 or later to close CVE-2025-27516, "
         f"but it is pinned at {pinned}"
     )
+
+
+@pytest.mark.req("P-ADR-005")
+def test_skipped_test_shows_its_requirement(
+    error_report_html: tuple[Path, subprocess.CompletedProcess],
+) -> None:
+    """AC1: a test marked ``skip`` that names ``UC-001.AC1`` shows it in its
+    Requirement cell."""
+    _require_report_plugin()
+    out, result = error_report_html
+    assert result.returncode != 0, result.stdout + result.stderr
+    cells = _cells_by_function(out.read_text())
+    assert cells["test_skipped_with_req"] == "UC-001.AC1"
+
+
+@pytest.mark.req("P-ADR-005")
+def test_setup_error_shows_its_requirement(
+    error_report_html: tuple[Path, subprocess.CompletedProcess],
+) -> None:
+    """AC2: a test that names ``UC-002.AC1`` whose fixture raises shows it in its
+    set-up (first) row's Requirement cell."""
+    _require_report_plugin()
+    out, result = error_report_html
+    assert result.returncode != 0, result.stdout + result.stderr
+    cells = _cells_by_function(out.read_text())
+    assert cells["test_setup_error"] == "UC-002.AC1"
+
+
+@pytest.mark.req("P-ADR-005")
+def test_skipped_test_without_marker_shows_dash(
+    error_report_html: tuple[Path, subprocess.CompletedProcess],
+) -> None:
+    """AC3: a skipped test with no ``req`` marker shows ``-`` in its Requirement cell."""
+    _require_report_plugin()
+    out, result = error_report_html
+    assert result.returncode != 0, result.stdout + result.stderr
+    cells = _cells_by_function(out.read_text())
+    assert cells["test_skipped_no_req"] == "-"
