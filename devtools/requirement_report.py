@@ -35,12 +35,11 @@ def _requirements_text(item: pytest.Item) -> str:
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call) -> None:
-    """Capture the requirement text on the call-phase report, before
-    ``pytest-html`` renders the results table."""
+    """Capture the requirement text on every phase's report (set-up, call,
+    teardown), before ``pytest-html`` renders the results table."""
     outcome = yield
     report = outcome.get_result()
-    if report.when == "call":
-        report.requirements_text = _requirements_text(item)
+    report.requirements_text = _requirements_text(item)
 
 
 def pytest_html_results_table_header(cells) -> None:
@@ -49,6 +48,6 @@ def pytest_html_results_table_header(cells) -> None:
 
 
 def pytest_html_results_table_row(report, cells) -> None:
-    """Append the requirement cell for this report's row."""
-    text = getattr(report, "requirements_text", "-") if report.when == "call" else ""
+    """Append the requirement cell for this report's row, whatever the phase."""
+    text = getattr(report, "requirements_text", "-")
     cells.append(f"<td>{text}</td>")
